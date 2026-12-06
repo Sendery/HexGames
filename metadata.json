@@ -1,0 +1,7 @@
+{
+  "name": "Hex Map Creator",
+  "description": "An application to generate, view, and annotate hexagonal tile maps from images. Upload your own image or generate one with AI, explore the interactive map, add annotations, and export your creation as a JSON data file or a PNG image.",
+  "requestFramePermissions": [],
+  "prompt": "",
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
