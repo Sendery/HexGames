@@ -1,6 +1,8 @@
 <div align="center">
 
-# ⬢ Hex Map Creator
+<img src="docs/banner.webp" alt="Hex Map Creator" width="100%">
+
+<h1 align="center"><sub>⬢</sub> Hex Map Creator</h1>
 
 **Turn any image into a living hex map for your tabletop campaign: plan it turn by turn, write the story, run the table, and let AI agents help.**
 
