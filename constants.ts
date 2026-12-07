@@ -5,6 +5,8 @@ import {
   HexOrientation,
   ProceduralTheme,
   TimelineConfig,
+  View,
+  WorkspaceUIState,
 } from './types';
 
 export const DEFAULT_HEX_SIZE = 40;
@@ -138,3 +140,69 @@ export const DIALOGUE_EMOTION_OPTIONS = [
   'triumphant',
   'mysterious',
 ] as const;
+export const DEFAULT_WORKSPACE_UI_STATE: WorkspaceUIState = {
+  view: View.Setup,
+  turnFilterEnabled: true,
+  currentTurn: 1,
+  isPlaying: false,
+  focusedHexId: null,
+  focusedEventId: null,
+  measureHexIds: [null, null],
+  focusedDialogueEventId: null,
+  activeDialogueLineIndex: null,
+  activeTool: 'inspect',
+  sidebarTab: 'events',
+  timelineTab: 'matrix',
+  storyMode: 'player',
+  storyAutoPlay: false,
+  focusedChapterId: null,
+  compendiumTab: 'items',
+  compendiumFilters: { search: '', itemTag: '', ruleCategoryId: '', ruleStatus: 'all' },
+  timelineFilters: { search: '', status: 'all', priority: 'all', category: 'all', groupBy: 'none' },
+  layers: {
+    showRegions: true,
+    showEventLinks: true,
+    showStoryPath: true,
+    hoverZoom: 1,
+    previewPlayerView: false,
+  },
+  filters: {
+    categories: Object.fromEntries(
+      Object.values(AnnotationCategory).map((cat) => [cat, true])
+    ) as Record<AnnotationCategory, boolean>,
+    statuses: { scheduled: true, active: true, resolved: true, cancelled: false },
+    search: '',
+  },
+  viewportCommand: null,
+  eventEditor: null,
+  locale: '',
+};
+
+/** UI state for a freshly opened map: keep view prefs (layers, filters), reset focus. */
+export const resetSessionUiState = (prev: WorkspaceUIState, view: View): WorkspaceUIState => ({
+  ...prev,
+  view,
+  turnFilterEnabled: true,
+  currentTurn: 1,
+  isPlaying: false,
+  focusedHexId: null,
+  focusedEventId: null,
+  measureHexIds: [null, null],
+  focusedDialogueEventId: null,
+  activeDialogueLineIndex: null,
+  eventEditor: null,
+  viewportCommand: null,
+  storyAutoPlay: false,
+  focusedChapterId: null,
+  // Tags and categories belong to the old map: a leftover filter would hide everything
+  compendiumFilters: DEFAULT_WORKSPACE_UI_STATE.compendiumFilters,
+});
+
+export type MapAspectRatio = '4:3' | '16:9' | '1:1' | '3:4';
+
+export const MAP_ASPECT_OPTIONS: { id: MapAspectRatio; label: string; width: number; height: number }[] = [
+  { id: '4:3', label: '4:3 Classic', width: 1200, height: 900 },
+  { id: '16:9', label: '16:9 Wide', width: 1280, height: 720 },
+  { id: '1:1', label: '1:1 Square', width: 1024, height: 1024 },
+  { id: '3:4', label: '3:4 Portrait', width: 900, height: 1200 },
+];

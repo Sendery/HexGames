@@ -271,24 +271,33 @@ export const shiftTurnActivation = (ta: TurnActivation, delta: number): TurnActi
   return { ...ta, startTurn: nextStart };
 };
 
-export const formatTurnActivation = (ta: TurnActivation, turnLabel = 'Turn'): string => {
+/** Translator signature shared with i18n `t()` (identity + placeholders by default, for the server). */
+export type Translate = (key: string, params?: Record<string, string | number>) => string;
+const identityTranslate: Translate = (key, params) =>
+  params ? key.replace(/\{(\w+)\}/g, (m, k: string) => (params[k] !== undefined ? String(params[k]) : m)) : key;
+
+export const formatTurnActivation = (
+  ta: TurnActivation,
+  turnLabel = 'Turn',
+  tr: Translate = identityTranslate
+): string => {
   const start = ta.startTurn ?? 1;
   switch (ta.type) {
     case TurnActivationType.Exact:
-      return `${turnLabel} ${start}`;
+      return tr('{label} {n}', { label: turnLabel, n: start });
     case TurnActivationType.Start:
-      return `${turnLabel} ${start}+`;
+      return tr('{label} {n}+', { label: turnLabel, n: start });
     case TurnActivationType.Range:
-      return `${turnLabel}s ${start}–${ta.endTurn ?? start}`;
+      return tr('{label}s {from}–{to}', { label: turnLabel, from: start, to: ta.endTurn ?? start });
     case TurnActivationType.Interval: {
       const every = Math.max(1, ta.interval ?? 2);
       return ta.endTurn
-        ? `Every ${every} (${turnLabel}s ${start}–${ta.endTurn})`
-        : `Every ${every} from ${turnLabel} ${start}`;
+        ? tr('Every {every} ({label}s {from}–{to})', { every, label: turnLabel, from: start, to: ta.endTurn })
+        : tr('Every {every} from {label} {n}', { every, label: turnLabel, n: start });
     }
     case TurnActivationType.Permanent:
     default:
-      return 'Permanent';
+      return tr('Permanent');
   }
 };
 
@@ -306,11 +315,21 @@ export interface CoordinationAlert {
   severity: 'warning' | 'info';
   turn?: number;
   hexId?: string;
+  /** English text (MCP, exports). */
   message: string;
+  /** Same text as a translation key with placeholders, for the UI: t(messageKey, params). */
+  messageKey: string;
+  params: Record<string, string | number>;
+  /** Events involved (e.g. the cause and its follow-up). */
+  eventIds?: string[];
 }
+
+const fillTemplate = (key: string, params: Record<string, string | number>) =>
+  key.replace(/\{(\w+)\}/g, (_, k) => String(params[k] ?? `{${k}}`));
 
 export const getCoordinationAlerts = (mapData: MapData): CoordinationAlert[] => {
   const alerts: CoordinationAlert[] = [];
+  const push = (a: Omit<CoordinationAlert, 'message'>) => alerts.push({ ...a, message: fillTemplate(a.messageKey, a.params) });
   const timeline = mapData.timeline ?? DEFAULT_TIMELINE_CONFIG;
   const turnLabel = timeline.turnLabel || 'Turn';
   const maxTurn = Math.max(1, timeline.maxTurn || 12);
@@ -325,11 +344,12 @@ export const getCoordinationAlerts = (mapData: MapData): CoordinationAlert[] => 
         a.category === AnnotationCategory.Danger
     );
     if (criticalOrHostile.length >= 3) {
-      alerts.push({
+      push({
         id: `spike-${t}`,
         severity: 'warning',
         turn: t,
-        message: `${turnLabel} ${t} has ${criticalOrHostile.length} high-intensity events triggering simultaneously.`,
+        messageKey: '{label} {turn} has {n} high-intensity events triggering simultaneously.',
+        params: { label: turnLabel, turn: t, n: criticalOrHostile.length },
       });
     }
 
@@ -343,12 +363,13 @@ export const getCoordinationAlerts = (mapData: MapData): CoordinationAlert[] => 
     }
     for (const [hexId, list] of hexBuckets.entries()) {
       if (list.length >= 3) {
-        alerts.push({
+        push({
           id: `stack-${t}-${hexId}`,
           severity: 'info',
           turn: t,
           hexId,
-          message: `Hex (${hexId}) has ${list.length} concurrent timed events on ${turnLabel} ${t}.`,
+          messageKey: 'Hex ({hex}) has {n} concurrent timed events on {label} {turn}.',
+          params: { hex: hexId, n: list.length, label: turnLabel, turn: t },
         });
       }
     }
@@ -357,17 +378,64 @@ export const getCoordinationAlerts = (mapData: MapData): CoordinationAlert[] => 
   for (const ann of mapData.annotations) {
     const start = ann.turnActivation.startTurn ?? 1;
     if (ann.turnActivation.type !== TurnActivationType.Permanent && start > maxTurn) {
-      alerts.push({
+      push({
         id: `beyond-${ann.id}`,
         severity: 'warning',
         turn: start,
         hexId: ann.hexId,
-        message: `"${getAnnotationLabel(ann)}" starts on ${turnLabel} ${start}, beyond timeline horizon (${maxTurn}).`,
+        eventIds: [ann.id],
+        messageKey: '"{name}" starts on {label} {turn}, beyond timeline horizon ({max}).',
+        params: { name: getAnnotationLabel(ann), label: turnLabel, turn: start, max: maxTurn },
       });
     }
   }
 
+  // A follow-up (linked event) should not start before the event that leads to it.
+  const byId = new Map(mapData.annotations.map((a) => [a.id, a]));
+  const firstTurn = (a: Annotation) =>
+    a.turnActivation.type === TurnActivationType.Permanent ? null : a.turnActivation.startTurn ?? 1;
+  for (const cause of mapData.annotations) {
+    const causeTurn = firstTurn(cause);
+    if (causeTurn === null) continue;
+    for (const id of cause.linkedEventIds ?? []) {
+      const next = byId.get(id);
+      const nextTurn = next ? firstTurn(next) : null;
+      if (!next || nextTurn === null || nextTurn >= causeTurn) continue;
+      push({
+        id: `order-${cause.id}-${next.id}`,
+        severity: 'warning',
+        turn: nextTurn,
+        hexId: next.hexId,
+        eventIds: [cause.id, next.id],
+        messageKey: 'Follow-up "{next}" starts on {label} {nextTurn}, before "{cause}" ({label} {causeTurn}) that leads to it.',
+        params: { next: getAnnotationLabel(next), cause: getAnnotationLabel(cause), label: turnLabel, nextTurn, causeTurn },
+      });
+    }
+  }
+
+  // Story-order problems first: they are mistakes, the rest are diagnostics.
+  alerts.sort((a, b) => Number(b.id.startsWith('order-')) - Number(a.id.startsWith('order-')));
   return alerts.slice(0, 12);
+};
+
+/** Links `followUpId` as a follow-up of `causeId` (optionally naming the decision). Pure. */
+export const linkFollowUp = (mapData: MapData, causeId: string, followUpId: string, decision?: string): MapData => {
+  if (causeId === followUpId) throw new Error('An event cannot be its own follow-up.');
+  if (!mapData.annotations.some((a) => a.id === followUpId)) throw new Error(`Event "${followUpId}" not found.`);
+  if (!mapData.annotations.some((a) => a.id === causeId)) throw new Error(`Event "${causeId}" not found.`);
+  return {
+    ...mapData,
+    annotations: mapData.annotations.map((a) => {
+      if (a.id !== causeId) return a;
+      const linkedEventIds = Array.from(new Set([...(a.linkedEventIds ?? []), followUpId]));
+      const label = decision?.trim();
+      return {
+        ...a,
+        linkedEventIds,
+        ...(label ? { linkLabels: { ...(a.linkLabels ?? {}), [followUpId]: label.slice(0, 120) } } : {}),
+      };
+    }),
+  };
 };
 
 export const getAnnotationCategoryCounts = (
@@ -449,7 +517,22 @@ export const hydrateMapData = (data: MapData): MapData => ({
     ...ch,
     color: ch.color || '#38bdf8',
     voiceName: ch.voiceName || 'Kore',
+    inventory: ch.inventory || [],
+    gallery: ch.gallery || [],
   })),
+  items: (data.items || []).map((item) => ({ ...item, tags: item.tags || [] })),
+  itemTags: data.itemTags || [],
+  rules: (data.rules || []).map((rule) => ({
+    ...rule,
+    description: rule.description || '',
+    categoryIds: rule.categoryIds || [],
+    examples: rule.examples || [],
+    images: rule.images || [],
+    isActive: rule.isActive ?? true,
+  })),
+  ruleCategories: data.ruleCategories || [],
+  chapters: (data.chapters || []).map((ch, i) => ({ ...ch, parentId: ch.parentId ?? null, content: ch.content || '', order: ch.order ?? i + 1 })),
+  storySummary: data.storySummary || '',
   annotations: (data.annotations || []).map((ann) => ({
     ...ann,
     status: ann.status || 'scheduled',

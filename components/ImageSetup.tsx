@@ -22,7 +22,10 @@ import {
   DEFAULT_GRID_OPACITY,
   DEFAULT_HEX_ORIENTATION,
   PROCEDURAL_THEMES,
+  MAP_ASPECT_OPTIONS,
 } from '../constants';
+import { t } from '../i18n';
+
 
 export interface SetupConfigPayload {
   name: string;
@@ -67,12 +70,7 @@ const AI_PROMPT_PRESETS = [
   },
 ];
 
-const ASPECT_OPTIONS: { id: string; label: string; width: number; height: number }[] = [
-  { id: '4:3', label: '4:3 Classic', width: 1200, height: 900 },
-  { id: '16:9', label: '16:9 Wide', width: 1280, height: 720 },
-  { id: '1:1', label: '1:1 Square', width: 1024, height: 1024 },
-  { id: '3:4', label: '3:4 Portrait', width: 900, height: 1200 },
-];
+const ASPECT_OPTIONS = MAP_ASPECT_OPTIONS;
 
 const GRID_COLOR_SWATCHES = ['#ffffff', '#0f172a', '#38bdf8', '#f59e0b'];
 
@@ -183,13 +181,13 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
     setImageSrc(dataUrl);
     const themeMeta = PROCEDURAL_THEMES.find((t) => t.id === activeTheme);
     if (themeMeta && mapName === 'Untitled Realm') {
-      setMapName(`${themeMeta.label} #${activeSeed % 1000}`);
+      setMapName(`${t(themeMeta.label)} #${activeSeed % 1000}`);
     }
   };
 
   const handleGenerateAI = async () => {
     if (!prompt.trim()) {
-      setError('Enter a description for the map you want to generate.');
+      setError(t('Enter a description for the map you want to generate.'));
       return;
     }
     setIsGenerating(true);
@@ -201,7 +199,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
         setMapName(result.title);
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to generate AI map.';
+      const message = err instanceof Error ? err.message : t('Failed to generate AI map.');
       setError(message);
     } finally {
       setIsGenerating(false);
@@ -219,10 +217,10 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
           if (data.image && data.hexes && data.config) {
             onRehydrate(data as MapData);
           } else {
-            throw new Error('This JSON file is missing required map fields (image, hexes, config).');
+            throw new Error(t('This JSON file is missing required map fields (image, hexes, config).'));
           }
         } catch (err: unknown) {
-          setError(err instanceof Error ? err.message : 'Failed to parse the JSON map file.');
+          setError(err instanceof Error ? err.message : t('Failed to parse the JSON map file.'));
         }
       };
       reader.readAsText(file);
@@ -241,7 +239,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
       return;
     }
 
-    setError('Unsupported file type. Upload an image (.png, .jpg, .webp) or a saved .json project.');
+    setError(t('Unsupported file type. Upload an image (.png, .jpg, .webp) or a saved .json project.'));
   };
 
   const handleImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -304,12 +302,14 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
             <MapPinIcon className="w-5 h-5 text-sky-400 shrink-0" />
             <div className="min-w-0">
               <p className="text-sm font-semibold text-slate-100 truncate">
-                Unsaved session available: {savedDraft.name || 'Untitled Realm'}
+                {t('Resume your last map: {name}', { name: savedDraft.name || t('Untitled Realm') })}
               </p>
               <p className="text-xs text-slate-400 tabular-nums">
-                {savedDraft.hexes.length} hexes · {savedDraft.annotations.length} annotations ·{' '}
-                {savedDraft.regions.length} regions
-              </p>
+                {t('{hexes} hexes · {events} events · {regions} regions', {
+                  hexes: savedDraft.hexes.length,
+                  events: savedDraft.annotations.length,
+                  regions: savedDraft.regions.length,
+                })}</p>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -318,15 +318,13 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
               onClick={onDiscardDraft}
               className="px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors whitespace-nowrap"
             >
-              Discard
-            </button>
+              {t('Discard')}</button>
             <button
               type="button"
               onClick={() => onRehydrate(savedDraft)}
               className="px-4 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-lg transition-colors whitespace-nowrap"
             >
-              Resume Project
-            </button>
+              {t('Resume map')}</button>
           </div>
         </div>
       )}
@@ -337,23 +335,20 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
           <div className="space-y-5">
             <div>
               <h2 className="text-2xl font-bold text-white tracking-tight text-balance">
-                Configure Your Hex Map
-              </h2>
+                {t('Create a hex map')}</h2>
               <p className="text-sm text-slate-400 mt-1">
-                Generate terrain, import custom artwork, or resume a saved project.
-              </p>
+                {t('1. Pick a map image (generate, AI or upload) · 2. Adjust the hex grid · 3. Build the map.')}</p>
             </div>
 
             <div>
               <label htmlFor="map-name-input" className="block text-xs font-medium text-slate-400 mb-1.5">
-                Map Name
-              </label>
+                {t('Map Name')}</label>
               <input
                 id="map-name-input"
                 type="text"
                 value={mapName}
                 onChange={(e) => setMapName(e.target.value)}
-                placeholder="e.g., Northern Reach"
+                placeholder={t('e.g., Northern Reach')}
                 className="w-full px-3.5 py-2 text-sm bg-slate-950/70 border border-slate-800 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/60 focus:border-sky-500"
               />
             </div>
@@ -369,8 +364,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Procedural
-              </button>
+                {t('Procedural')}</button>
               <button
                 type="button"
                 onClick={() => setActiveTab('ai')}
@@ -380,8 +374,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                AI Cartography
-              </button>
+                {t('AI Cartography')}</button>
               <button
                 type="button"
                 onClick={() => setActiveTab('files')}
@@ -391,16 +384,14 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Upload / Load
-              </button>
+                {t('Upload / Load')}</button>
             </div>
 
             {activeTab === 'procedural' && (
               <div className="space-y-4">
                 <div>
                   <span className="block text-xs font-medium text-slate-400 mb-2">
-                    Biome &amp; Terrain Style
-                  </span>
+                    {t('Biome & Terrain Style')}</span>
                   <div className="grid grid-cols-2 gap-2">
                     {PROCEDURAL_THEMES.map((item) => (
                       <button
@@ -420,7 +411,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                           className="w-3.5 h-3.5 rounded-sm shrink-0 border border-white/20"
                           style={{ backgroundColor: item.swatch }}
                         />
-                        <span className="text-xs font-medium truncate">{item.label}</span>
+                        <span className="text-xs font-medium truncate">{t(item.label)}</span>
                       </button>
                     ))}
                   </div>
@@ -429,8 +420,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label htmlFor="seed-input" className="block text-xs font-medium text-slate-400 mb-1.5">
-                      World Seed
-                    </label>
+                      {t('World Seed')}</label>
                     <div className="flex gap-1.5">
                       <input
                         id="seed-input"
@@ -446,7 +436,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                           setSeed(nextSeed);
                           handleGenerateProcedural(theme, nextSeed);
                         }}
-                        title="Randomize seed"
+                        title={t('Randomize seed')}
                         className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg border border-slate-700 transition-colors"
                       >
                         <DiceIcon />
@@ -456,8 +446,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
 
                   <div>
                     <label htmlFor="aspect-select" className="block text-xs font-medium text-slate-400 mb-1.5">
-                      Aspect Ratio
-                    </label>
+                      {t('Aspect Ratio')}</label>
                     <select
                       id="aspect-select"
                       value={aspectRatio}
@@ -466,7 +455,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                     >
                       {ASPECT_OPTIONS.map((opt) => (
                         <option key={opt.id} value={opt.id}>
-                          {opt.label}
+                          {t(opt.label)}
                         </option>
                       ))}
                     </select>
@@ -478,8 +467,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                   onClick={() => handleGenerateProcedural()}
                   className="w-full py-2.5 px-4 text-sm font-semibold text-sky-300 bg-sky-950/60 hover:bg-sky-900/60 border border-sky-800/80 rounded-lg transition-colors flex items-center justify-center gap-2"
                 >
-                  <DiceIcon /> Render Procedural Terrain
-                </button>
+                  <DiceIcon /> {t('Render Procedural Terrain')}</button>
               </div>
             )}
 
@@ -487,12 +475,11 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
               <div className="space-y-3.5">
                 <div>
                   <span className="block text-xs font-medium text-slate-400 mb-1.5">
-                    Quick Prompts
-                  </span>
+                    {t('Quick Prompts')}</span>
                   <div className="flex flex-wrap gap-1.5">
                     {AI_PROMPT_PRESETS.map((preset) => (
                       <button
-                        key={preset.label}
+                        key={t(preset.label)}
                         type="button"
                         onClick={() => {
                           setPrompt(preset.prompt);
@@ -500,7 +487,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                         }}
                         className="px-2.5 py-1 text-xs font-medium text-slate-300 bg-slate-950/70 hover:bg-slate-800 border border-slate-800 rounded-md transition-colors whitespace-nowrap"
                       >
-                        {preset.label}
+                        {t(preset.label)}
                       </button>
                     ))}
                   </div>
@@ -508,14 +495,13 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
 
                 <div>
                   <label htmlFor="ai-prompt" className="block text-xs font-medium text-slate-400 mb-1.5">
-                    Map Description
-                  </label>
+                    {t('Map Description')}</label>
                   <textarea
                     id="ai-prompt"
                     value={prompt}
                     onChange={(e) => setPrompt(e.target.value)}
                     rows={3}
-                    placeholder="Describe coastlines, mountains, biomes, or starlanes..."
+                    placeholder={t('Describe coastlines, mountains, biomes, or starlanes...')}
                     className="w-full p-3 text-sm bg-slate-950/70 border border-slate-800 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/60"
                   />
                 </div>
@@ -523,8 +509,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label htmlFor="ai-aspect" className="block text-xs font-medium text-slate-400 mb-1.5">
-                      Aspect Ratio
-                    </label>
+                      {t('Aspect Ratio')}</label>
                     <select
                       id="ai-aspect"
                       value={aspectRatio}
@@ -533,7 +518,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                     >
                       {ASPECT_OPTIONS.map((opt) => (
                         <option key={opt.id} value={opt.id}>
-                          {opt.label}
+                          {t(opt.label)}
                         </option>
                       ))}
                     </select>
@@ -545,10 +530,9 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                       disabled={isGenerating}
                       className="w-full py-2 px-4 text-sm font-semibold text-white bg-sky-600 hover:bg-sky-500 disabled:bg-slate-700 disabled:text-slate-400 rounded-lg transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
                     >
-                      {isGenerating ? 'Generating...' : (
+                      {isGenerating ? t('Generating...') : (
                         <>
-                          <SparklesIcon /> Generate SVG Map
-                        </>
+                          <SparklesIcon /> {t('Generate SVG Map')}</>
                       )}
                     </button>
                   </div>
@@ -571,8 +555,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                 }`}
               >
                 <p className="text-sm text-slate-300">
-                  Drag &amp; drop an image or saved <span className="font-mono text-sky-400">.json</span> map here
-                </p>
+                  {t('Drag & drop an image or saved')}{' '}<span className="font-mono text-sky-400">.json</span> {t('map here')}</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <input
                     type="file"
@@ -586,8 +569,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                     onClick={() => fileInputRef.current?.click()}
                     className="flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-sky-300 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg transition-colors whitespace-nowrap"
                   >
-                    <UploadIcon /> Upload Image
-                  </button>
+                    <UploadIcon /> {t('Upload Image')}</button>
 
                   <input
                     type="file"
@@ -601,8 +583,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                     onClick={() => jsonInputRef.current?.click()}
                     className="flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-emerald-300 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg transition-colors whitespace-nowrap"
                   >
-                    <FileJsonIcon /> Load .json Map
-                  </button>
+                    <FileJsonIcon /> {t('Load .json Map')}</button>
                 </div>
 
                 <button
@@ -614,8 +595,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                   }}
                   className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 transition-colors"
                 >
-                  <ResetIcon className="w-3.5 h-3.5" /> Reset to default fantasy map
-                </button>
+                  <ResetIcon className="w-3.5 h-3.5" /> {t('Reset to default fantasy map')}</button>
               </div>
             )}
 
@@ -633,11 +613,9 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs font-medium">
                   <label htmlFor="hex-size-slider" className="text-slate-300">
-                    Hexagon Radius
-                  </label>
+                    {t('Hexagon Radius')}</label>
                   <span className="font-mono text-sky-400 tabular-nums">
-                    {hexSize}px · {estimatedHexCount} tiles
-                  </span>
+                    {t('{size}px · {count} tiles', { size: hexSize, count: estimatedHexCount })}</span>
                 </div>
                 <input
                   id="hex-size-slider"
@@ -654,8 +632,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <span className="block text-xs font-medium text-slate-400 mb-1.5">
-                    Orientation
-                  </span>
+                    {t('Orientation')}</span>
                   <div className="grid grid-cols-2 gap-1 p-1 bg-slate-950/80 border border-slate-800 rounded-lg">
                     <button
                       type="button"
@@ -666,8 +643,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      Pointy
-                    </button>
+                      {t('Pointy')}</button>
                     <button
                       type="button"
                       onClick={() => setOrientation('flat')}
@@ -677,14 +653,13 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      Flat
-                    </button>
+                      {t('Flat')}</button>
                   </div>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between text-xs font-medium text-slate-400 mb-1.5">
-                    <span>Grid Style</span>
+                    <span>{t('Grid Style')}</span>
                     <span className="font-mono tabular-nums">{Math.round(gridOpacity * 100)}%</span>
                   </div>
                   <div className="flex items-center gap-2">
@@ -694,7 +669,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                           key={swatch}
                           type="button"
                           onClick={() => setGridColor(swatch)}
-                          aria-label={`Set grid color ${swatch}`}
+                          aria-label={t('Set grid color {color}', { color: swatch })}
                           className={`w-5 h-5 rounded-full border transition-transform ${
                             gridColor === swatch
                               ? 'border-sky-400 scale-110'
@@ -711,7 +686,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                       step="0.05"
                       value={gridOpacity}
                       onChange={(e) => setGridOpacity(parseFloat(e.target.value))}
-                      aria-label="Grid opacity"
+                      aria-label={t('Grid opacity')}
                       className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer"
                     />
                   </div>
@@ -725,18 +700,17 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
             onClick={handleCreateMap}
             className="w-full py-3.5 px-6 text-base font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
-            Build Hex Map
-          </button>
+            {t('Build Hex Map')}</button>
         </section>
 
         {/* Right Column: Live Hex Grid Preview */}
         <section className="lg:col-span-7 bg-slate-900/80 border border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between gap-4">
-            <h3 className="text-base font-semibold text-white">Live Grid Preview</h3>
+            <h3 className="text-base font-semibold text-white">{t('Live Grid Preview')}</h3>
             <span className="text-xs text-slate-400 font-mono tabular-nums">
               {imageDimensions.width > 0
                 ? `${imageDimensions.width} × ${imageDimensions.height} px · ${estimatedHexCount} hexes`
-                : 'Loading artwork...'}
+                : t('Loading artwork...')}
             </span>
           </div>
 
@@ -748,8 +722,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
           </div>
 
           <p className="text-xs text-slate-400">
-            Adjust the hexagon radius and orientation on the left to match the scale of your world before entering the editor.
-          </p>
+            {t('Adjust the hexagon radius and orientation on the left to match the scale of your world before entering the editor.')}</p>
         </section>
       </div>
     </div>

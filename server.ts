@@ -3,7 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
-import { View } from './types';
+import { WorkspaceUIStatePatchSchema } from './server/uiStateSchema';
 import { generateAiCartographicMap } from './server/aiMapGenerator';
 import {
   generateAiAnimatedGif,
@@ -11,7 +11,12 @@ import {
   generateAiSpeechAudio,
 } from './server/aiDialogueGenerator';
 import { workspaceStore } from './server/workspaceStore';
+import { sessionStore } from './server/sessionStore';
+import { buildPlayerTableState } from './services/playerView';
 import { createHexMapMcpServer } from './mcp/createMcpServer';
+import { createPlayerMcpServer } from './mcp/createPlayerMcpServer';
+import type { Request, Response, NextFunction } from 'express';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,20 +29,53 @@ const isProduction = process.env.NODE_ENV === 'production';
 
 const WorkspaceSyncBodySchema = z.object({
   mapData: z.unknown().nullable().optional(),
-  uiState: z
-    .object({
-      view: z.enum([View.Setup, View.Editor, View.Export]).optional(),
-      turnFilterEnabled: z.boolean().optional(),
-      currentTurn: z.number().int().min(1).optional(),
-      focusedHexId: z.string().nullable().optional(),
-      focusedEventId: z.string().nullable().optional(),
-      measureHexIds: z.tuple([z.string().nullable(), z.string().nullable()]).optional(),
-      focusedDialogueEventId: z.string().nullable().optional(),
-      activeDialogueLineIndex: z.number().int().min(0).nullable().optional(),
-    })
-    .optional(),
+  uiState: WorkspaceUIStatePatchSchema.optional(),
   source: z.enum(['ui', 'mcp']).optional(),
 });
+
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+/** Game Master = this machine, or anyone holding the GM key. */
+function isGmRequest(req: Request): boolean {
+  if (LOOPBACK.has(req.socket.remoteAddress ?? '')) return true;
+  const header = req.headers['x-gm-key'];
+  const bearer = req.headers.authorization?.replace(/^Bearer\s+/i, '');
+  const query = typeof req.query.gmKey === 'string' ? req.query.gmKey : undefined;
+  return [Array.isArray(header) ? header[0] : header, bearer, query].some((k) => sessionStore.isGmKey(k));
+}
+
+function requireGm(req: Request, res: Response, next: NextFunction) {
+  if (isGmRequest(req)) return next();
+  res.status(403).json({ ok: false, error: 'Only the Game Master can do this. Players join with the room code.' });
+}
+
+function playerToken(req: Request): string | undefined {
+  const header = req.headers['x-player-token'];
+  const query = typeof req.query.token === 'string' ? req.query.token : undefined;
+  return (Array.isArray(header) ? header[0] : header) ?? query;
+}
+
+const playerTableState = () => {
+  const snap = workspaceStore.getSnapshot();
+  return buildPlayerTableState(snap.mapData, snap.uiState, snap.version, sessionStore.getRoomCode());
+};
+
+async function serveMcp(server: McpServer, req: Request, res: Response) {
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  res.on('close', () => {
+    void transport.close();
+    void server.close();
+  });
+  try {
+    await server.connect(transport);
+    await transport.handleRequest(req, res, req.body);
+  } catch (error) {
+    console.error('Error handling MCP HTTP request:', error);
+    if (!res.headersSent) {
+      res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal MCP server error' }, id: null });
+    }
+  }
+}
 
 function geminiErrorStatus(message: string): number {
   if (message.includes('GEMINI_API_KEY')) return 400;
@@ -47,8 +85,134 @@ function geminiErrorStatus(message: string): number {
 }
 
 async function startServer() {
+  workspaceStore.playbackEnabled = true;
   const app = express();
   app.use(express.json({ limit: '24mb' }));
+  // Everything that reads the full workspace or changes it is for the Game Master only.
+  app.use(['/api/gemini', '/api/workspace'], requireGm);
+
+  // =========================================================================
+  // Game session: Game Master + players with a room code
+  // =========================================================================
+  app.get('/api/session/whoami', (req, res) => {
+    res.json({ role: isGmRequest(req) ? 'gm' : 'none' });
+  });
+
+  /** Become Game Master from another device with the GM key. */
+  app.post('/api/session/gm', (req, res) => {
+    const key = typeof req.body?.key === 'string' ? req.body.key : '';
+    if (!isGmRequest(req) && !sessionStore.isGmKey(key)) {
+      res.status(403).json({ ok: false, error: 'Wrong Game Master key.' });
+      return;
+    }
+    res.json({ ok: true, role: 'gm', session: sessionStore.getInfo() });
+  });
+
+  app.get('/api/session', requireGm, (_req, res) => {
+    res.json({ ...sessionStore.getInfo(), gmKey: sessionStore.gmKey });
+  });
+
+  app.post('/api/session/rotate', requireGm, (_req, res) => {
+    res.json(sessionStore.rotateRoomCode());
+  });
+
+  app.delete('/api/session/players/:playerId', requireGm, (req, res) => {
+    const ok = sessionStore.removePlayer(String(req.params.playerId));
+    res.status(ok ? 200 : 404).json({ ok, session: sessionStore.getInfo() });
+  });
+
+  app.post('/api/table/join', (req, res) => {
+    const parsed = z
+      .object({ code: z.string().min(4).max(12), name: z.string().max(40).optional() })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: 'Enter the room code you got from the Game Master.' });
+      return;
+    }
+    try {
+      const { token, player } = sessionStore.join(parsed.data.code, parsed.data.name ?? '');
+      res.json({ ok: true, token, player, roomCode: sessionStore.getRoomCode() });
+    } catch (error) {
+      res.status(404).json({ ok: false, error: error instanceof Error ? error.message : 'Unknown room code.' });
+    }
+  });
+
+  app.get('/api/table/state', (req, res) => {
+    if (!sessionStore.getPlayer(playerToken(req))) {
+      res.status(401).json({ ok: false, error: 'Join the room again.' });
+      return;
+    }
+    res.json(playerTableState());
+  });
+
+  app.get('/api/table/image', (req, res) => {
+    if (!sessionStore.getPlayer(playerToken(req))) {
+      res.status(401).end();
+      return;
+    }
+    const image = workspaceStore.getSnapshot().mapData?.image;
+    if (!image) {
+      res.status(404).end();
+      return;
+    }
+    const match = /^data:([^;,]+)(;base64)?,(.*)$/s.exec(image);
+    if (!match) {
+      res.redirect(image);
+      return;
+    }
+    const [, mime, isBase64, payload] = match;
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.send(isBase64 ? Buffer.from(payload, 'base64') : Buffer.from(decodeURIComponent(payload), 'utf8'));
+  });
+
+  app.get('/api/table/stream', (req, res) => {
+    const token = playerToken(req);
+    if (!token || !sessionStore.getPlayer(token)) {
+      res.status(401).json({ ok: false, error: 'Join the room again.' });
+      return;
+    }
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    let lastSent = '';
+    const send = () => {
+      const state = playerTableState();
+      const { version: _v, ...comparable } = state;
+      const key = JSON.stringify(comparable);
+      if (key === lastSent) return;
+      lastSent = key;
+      res.write(`event: table\ndata: ${JSON.stringify(state)}\n\n`);
+    };
+    send();
+    sessionStore.markStream(token, 1);
+    const unsubscribeWorkspace = workspaceStore.subscribe(send);
+    const unsubscribeSession = sessionStore.subscribe((_info, event) => {
+      if (event.kicked?.includes(token)) {
+        res.write(`event: kicked\ndata: {}\n\n`);
+        res.end();
+      }
+    });
+    const keepAlive = setInterval(() => res.write(': keepalive\n\n'), 20000);
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      unsubscribeWorkspace();
+      unsubscribeSession();
+      sessionStore.markStream(token, -1);
+    });
+  });
+
+  /** Read-only MCP endpoint for an agent sitting at the table as a player. */
+  app.post('/mcp/player', async (req, res) => {
+    const token = playerToken(req);
+    if (!sessionStore.getPlayer(token)) {
+      res.status(401).json({ jsonrpc: '2.0', error: { code: -32001, message: 'Join the room first (POST /api/table/join) and pass ?token=.' }, id: null });
+      return;
+    }
+    await serveMcp(createPlayerMcpServer(token!), req, res);
+  });
 
   // =========================================================================
   // Gemini AI Generation Endpoints (Map, Dialogue, Animated GIF, Audio)
@@ -184,6 +348,23 @@ async function startServer() {
     });
   });
 
+  // Unified undo/redo history shared by the browser and MCP agents
+  for (const action of ['undo', 'redo'] as const) {
+    app.post(`/api/workspace/${action}`, (req, res) => {
+      try {
+        const source = req.query.source === 'mcp' ? 'mcp' : 'ui';
+        const snapshot = action === 'undo' ? workspaceStore.undo(source) : workspaceStore.redo(source);
+        res.json({ ok: true, version: snapshot.version, history: snapshot.history });
+      } catch (error: unknown) {
+        res.status(409).json({
+          ok: false,
+          error: error instanceof Error ? error.message : 'History action failed.',
+          history: workspaceStore.getHistoryInfo(),
+        });
+      }
+    });
+  }
+
   app.get('/api/workspace/stream', (req, res) => {
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
@@ -194,8 +375,14 @@ async function startServer() {
       res.write(`event: workspace\ndata: ${JSON.stringify(snap)}\n\n`);
     };
 
+    const sendSession = () => {
+      res.write(`event: session\ndata: ${JSON.stringify(sessionStore.getInfo())}\n\n`);
+    };
+
     sendSnapshot(workspaceStore.getSnapshot());
+    sendSession();
     const unsubscribe = workspaceStore.subscribe(sendSnapshot);
+    const unsubscribeSession = sessionStore.subscribe(sendSession);
     const keepAlive = setInterval(() => {
       res.write(': keepalive\n\n');
     }, 20000);
@@ -203,6 +390,7 @@ async function startServer() {
     req.on('close', () => {
       clearInterval(keepAlive);
       unsubscribe();
+      unsubscribeSession();
       res.end();
     });
   });
@@ -210,31 +398,8 @@ async function startServer() {
   // =========================================================================
   // Model Context Protocol (Streamable HTTP Endpoint)
   // =========================================================================
-  app.post('/mcp', async (req, res) => {
-    const server = createHexMapMcpServer();
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    });
-
-    res.on('close', () => {
-      void transport.close();
-      void server.close();
-    });
-
-    try {
-      await server.connect(transport);
-      await transport.handleRequest(req, res, req.body);
-    } catch (error) {
-      console.error('Error handling MCP HTTP request:', error);
-      if (!res.headersSent) {
-        res.status(500).json({
-          jsonrpc: '2.0',
-          error: { code: -32603, message: 'Internal MCP server error' },
-          id: null,
-        });
-      }
-    }
+  app.post('/mcp', requireGm, async (req, res) => {
+    await serveMcp(createHexMapMcpServer(), req, res);
   });
 
   app.get('/mcp', (req, res) => {
@@ -255,6 +420,8 @@ async function startServer() {
       version: '2.0.0',
       protocol: 'Model Context Protocol (Streamable HTTP)',
       endpoint: '/mcp',
+      gameMasterAuth: 'Loopback, or X-GM-Key / Authorization: Bearer <GM key>',
+      playerEndpoint: '/mcp/player?token=<player token from POST /api/table/join>',
       stdioCommand: 'npm run mcp',
     });
   });
@@ -288,6 +455,8 @@ async function startServer() {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Hex Map Creator server running on http://0.0.0.0:${PORT}`);
     console.log(`MCP Streamable HTTP endpoint ready at http://0.0.0.0:${PORT}/mcp`);
+    console.log(`Room code for players: ${sessionStore.getRoomCode()}  (join at http://<this-machine>:${PORT}/?room=${sessionStore.getRoomCode()})`);
+    console.log(`Game Master key (to be GM from another device): ${sessionStore.gmKey}`);
   });
 }
 

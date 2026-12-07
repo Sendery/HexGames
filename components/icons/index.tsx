@@ -1,6 +1,14 @@
 import React from 'react';
 import {
   Upload,
+  Package,
+  ScrollText,
+  Tag,
+  BookMarked,
+  Link2,
+  IndentIncrease,
+  IndentDecrease,
+  Swords,
   Sparkles,
   FileJson,
   Image as ImageIcon,
@@ -17,6 +25,11 @@ import {
   Eye,
   EyeOff,
   Layers,
+  Keyboard,
+  Bot,
+  CloudCheck,
+  CloudAlert,
+  BookOpen,
   Hand,
   MousePointer2,
   Ruler,
@@ -25,6 +38,7 @@ import {
   Search,
   Grid3X3,
   Hash,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Dice5,
@@ -51,6 +65,12 @@ import {
   ArrowDown,
   SkipBack,
   SkipForward,
+  Globe,
+  Copy,
+  LogOut,
+  Crown,
+  Workflow,
+  KeyRound,
 } from 'lucide-react';
 
 export const LogoIcon: React.FC<{ className?: string }> = ({ className = 'w-7 h-7 text-sky-400' }) => (
@@ -146,6 +166,9 @@ export const GridIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-
 export const HashIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <Hash className={className} />
 );
+export const ChevronDownIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
+  <ChevronDown className={className} />
+);
 export const ChevronLeftIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <ChevronLeft className={className} />
 );
@@ -224,3 +247,40 @@ export const SkipBackIcon: React.FC<{ className?: string }> = ({ className = 'w-
 export const SkipForwardIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <SkipForward className={className} />
 );
+export const LayersIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <Layers className={className} />
+);
+export const KeyboardIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <Keyboard className={className} />
+);
+export const BotIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <Bot className={className} />
+);
+export const SavedIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <CloudCheck className={className} />
+);
+export const SaveErrorIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <CloudAlert className={className} />
+);
+export const MapWorkspaceIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <MapIcon className={className} />
+);
+export const BookOpenIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <BookOpen className={className} />
+);
+
+export const GlobeIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => <Globe className={className} />;
+export const CopyIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => <Copy className={className} />;
+export const LogOutIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => <LogOut className={className} />;
+export const CrownIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => <Crown className={className} />;
+export const WorkflowIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => <Workflow className={className} />;
+export const KeyIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => <KeyRound className={className} />;
+
+export const PackageIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => <Package className={className} />;
+export const ScrollIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => <ScrollText className={className} />;
+export const TagIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => <Tag className={className} />;
+export const BookMarkedIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => <BookMarked className={className} />;
+export const LinkIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => <Link2 className={className} />;
+export const IndentIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => <IndentIncrease className={className} />;
+export const OutdentIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => <IndentDecrease className={className} />;
+export const SwordsIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => <Swords className={className} />;

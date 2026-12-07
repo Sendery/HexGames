@@ -1,3 +1,4 @@
+import { Tabs } from './ui';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Annotation,
@@ -5,6 +6,7 @@ import {
   DialogueSequence,
   MapData,
   ReferenceCharacter,
+  StoryMode,
 } from '../types';
 import { DIALOGUE_EMOTION_OPTIONS, DEFAULT_TIMELINE_CONFIG } from '../constants';
 import {
@@ -24,7 +26,6 @@ import {
   AddIcon,
   ArrowDownIcon,
   ArrowUpIcon,
-  CloseIcon,
   DeleteIcon,
   FilmIcon,
   MapPinIcon,
@@ -40,31 +41,45 @@ import {
   UploadIcon,
   Volume2Icon,
 } from './icons';
+import { t } from '../i18n';
+
 
 interface DialogueStudioModalProps {
   mapData: MapData;
   initialEventId?: string | null;
-  initialMode?: 'player' | 'editor';
+  /** Controlled Story mode: Play, Edit or Cast. */
+  mode: StoryMode;
+  onModeChange: (mode: StoryMode) => void;
   initialLineIndex?: number | null;
   onSaveDialogue: (eventId: string, dialogue: DialogueSequence | undefined) => void;
   onReorderLinearDialogues: (orderedEventIds: string[]) => void;
   onJumpToHex: (hexId: string, eventId?: string) => void;
-  onOpenCharacters?: () => void;
+  /** Locate a beat on the map (switches to the Map workspace). */
+  onLocateHex: (hexId: string, eventId?: string) => void;
   onActiveStateChange?: (eventId: string | null, lineIndex: number | null) => void;
-  onClose: () => void;
+  /** Rendered in Cast mode. */
+  castPanel: React.ReactNode;
+  /** Rendered in Chapters mode (full width, has its own tree). */
+  chaptersPanel: React.ReactNode;
+  isAutoPlaying: boolean;
+  onAutoPlayChange: (playing: boolean) => void;
 }
 
 export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
   mapData,
   initialEventId = null,
-  initialMode = 'player',
+  mode,
+  onModeChange: setMode,
   initialLineIndex = 0,
   onSaveDialogue,
   onReorderLinearDialogues,
   onJumpToHex,
-  onOpenCharacters,
+  onLocateHex,
   onActiveStateChange,
-  onClose,
+  castPanel,
+  chaptersPanel,
+  isAutoPlaying,
+  onAutoPlayChange,
 }) => {
   const characters = mapData.characters || [];
   const charMap = useMemo(
@@ -76,7 +91,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
     [mapData]
   );
   const timeline = mapData.timeline ?? DEFAULT_TIMELINE_CONFIG;
-  const turnLabel = timeline.turnLabel || 'Turn';
+  const turnLabel = t(timeline.turnLabel || 'Turn');
 
   const resolvedInitialEventId =
     initialEventId ||
@@ -87,9 +102,9 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
   const [selectedEventId, setSelectedEventId] = useState<string | null>(
     resolvedInitialEventId
   );
-  const [mode, setMode] = useState<'player' | 'editor'>(initialMode);
   const [activeLineIdx, setActiveLineIdx] = useState<number>(initialLineIndex ?? 0);
-  const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(false);
+  const setIsAutoPlaying = (v: boolean | ((p: boolean) => boolean)) =>
+    onAutoPlayChange(typeof v === 'function' ? v(isAutoPlaying) : v);
 
   const selectedEvent = useMemo(
     () => mapData.annotations.find((a) => a.id === selectedEventId) || null,
@@ -164,14 +179,6 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
     });
   }, [characters]);
 
-  // Escape closes modal
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   // Linear auto-advance playback timer in Player mode
   useEffect(() => {
@@ -249,11 +256,11 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
     if (!selectedEvent) return;
 
     if (sceneGifUrl.trim() && !isSafeMediaUrl(sceneGifUrl)) {
-      setErrorMsg('Scene GIF URL must be a valid http(s), relative, or image data URL.');
+      setErrorMsg(t('Scene GIF URL must be a valid http(s), relative, or image data URL.'));
       return;
     }
     if (audioTrackUrl.trim() && !isSafeMediaUrl(audioTrackUrl)) {
-      setErrorMsg('Audio track URL must be a valid http(s), relative, or audio data URL.');
+      setErrorMsg(t('Audio track URL must be a valid http(s), relative, or audio data URL.'));
       return;
     }
 
@@ -317,7 +324,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
     onSuccess: (dataUrl: string, name: string) => void
   ) => {
     if (!file.type.startsWith(acceptPrefix)) {
-      setErrorMsg(`Please choose a valid ${acceptPrefix === 'image/' ? 'GIF/image' : 'audio'} file.`);
+      setErrorMsg(acceptPrefix === 'image/' ? t('Please choose a valid GIF/image file.') : t('Please choose a valid audio file.'));
       return;
     }
     const reader = new FileReader();
@@ -350,7 +357,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
         reader.onload = () => {
           if (typeof reader.result === 'string') {
             setAudioTrackUrl(reader.result);
-            setAudioTrackName(`Recorded Voice (${new Date().toLocaleTimeString()})`);
+            setAudioTrackName(t('Recorded voice ({time})', { time: new Date().toLocaleTimeString() }));
           }
         };
         reader.readAsDataURL(blob);
@@ -361,7 +368,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
       setErrorMsg(null);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Microphone access unavailable for voice recording.'
+        err instanceof Error ? err.message : t('Microphone access unavailable for voice recording.')
       );
     }
   };
@@ -392,7 +399,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
       setLines(generated.lines);
       setFullScriptText(generated.fullScriptText);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to generate AI dialogue.');
+      setErrorMsg(err instanceof Error ? err.message : t('Failed to generate AI dialogue.'));
     } finally {
       setBusyAction(null);
     }
@@ -412,7 +419,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
       });
       setSceneGifUrl(res.gifDataUrl);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to generate scene GIF.');
+      setErrorMsg(err instanceof Error ? err.message : t('Failed to generate scene GIF.'));
     } finally {
       setBusyAction(null);
     }
@@ -433,7 +440,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
       });
       handleUpdateLine(line.id, { gifUrl: res.gifDataUrl });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to generate line GIF.');
+      setErrorMsg(err instanceof Error ? err.message : t('Failed to generate line GIF.'));
     } finally {
       setBusyAction(null);
     }
@@ -441,7 +448,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
 
   const handleGenerateTrackAudio = async () => {
     if (lines.length === 0 && !fullScriptText.trim()) {
-      setErrorMsg('Add dialogue lines or transcript text before generating an audio track.');
+      setErrorMsg(t('Add dialogue lines or transcript text before generating an audio track.'));
       return;
     }
     setBusyAction('audio-track');
@@ -454,9 +461,9 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
         style: aiTone,
       });
       setAudioTrackUrl(res.audioDataUrl);
-      setAudioTrackName(`AI Voice Track · ${title || 'Dialogue'}`);
+      setAudioTrackName(`${t('AI voice track')} · ${title || t('Dialogue')}`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to synthesize dialogue audio.');
+      setErrorMsg(err instanceof Error ? err.message : t('Failed to synthesize dialogue audio.'));
     } finally {
       setBusyAction(null);
     }
@@ -464,7 +471,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
 
   const handleGenerateLineAudio = async (line: DialogueLine) => {
     if (!line.text.trim()) {
-      setErrorMsg('Write line text before synthesizing voice audio.');
+      setErrorMsg(t('Write line text before synthesizing voice audio.'));
       return;
     }
     const char = line.characterId ? charMap.get(line.characterId) : undefined;
@@ -481,89 +488,62 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
       });
       handleUpdateLine(line.id, { audioUrl: res.audioDataUrl });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to synthesize line audio.');
+      setErrorMsg(err instanceof Error ? err.message : t('Failed to synthesize line audio.'));
     } finally {
       setBusyAction(null);
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 bg-black/80 backdrop-blur-xs flex items-center justify-center z-50 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="bg-slate-900 border border-slate-800 rounded-xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+    <div className="w-full max-w-[1440px] mx-auto px-4 pb-4">
+      <div className="bg-slate-900 border border-slate-800 rounded-xl w-full h-[calc(100vh-5.5rem)] min-h-[560px] flex flex-col overflow-hidden">
         {/* Top Modal Bar */}
         <div className="px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <MessageSquareIcon className="w-5 h-5 text-sky-400 shrink-0" />
             <div>
-              <h2 className="text-base font-bold text-white leading-tight">
-                Dialogue &amp; Linear Story Studio
-              </h2>
-              <p className="text-xs text-slate-400">
-                {linearDialogueEvents.length} linear dialogue beats · {characters.length} reference characters
-              </p>
+              <h2 className="text-lg font-bold text-white leading-tight">{t('Story')}</h2>
+              <p className="text-sm text-slate-400">
+                {t('{beats} story beats · {cast} cast members', { beats: linearDialogueEvents.length, cast: characters.length })}</p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="flex items-center p-1 bg-slate-950 border border-slate-800 rounded-lg">
-              <button
-                type="button"
-                onClick={() => setMode('player')}
-                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  mode === 'player' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Linear Player
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('editor')}
-                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  mode === 'editor' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Edit Dialogue
-              </button>
-            </div>
-
-            {onOpenCharacters && (
-              <button
-                type="button"
-                onClick={onOpenCharacters}
-                className="px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
-              >
-                Characters ({characters.length})
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close Dialogue Studio"
-              className="p-1.5 text-slate-400 hover:text-white rounded-md"
-            >
-              <CloseIcon />
-            </button>
+            <Tabs<StoryMode>
+              label={t('Story mode')}
+              value={mode}
+              onChange={setMode}
+              items={[
+                { id: 'player', label: t('Play') },
+                { id: 'editor', label: t('Edit') },
+                {
+                  id: 'cast',
+                  label: t('Cast'),
+                  badge: <span className="font-mono text-xs text-slate-400 tabular-nums">{characters.length}</span>,
+                },
+                {
+                  id: 'chapters',
+                  label: t('Chapters'),
+                  badge: <span className="font-mono text-xs text-slate-400 tabular-nums">{(mapData.chapters || []).length}</span>,
+                },
+              ]}
+            />
           </div>
         </div>
 
         {/* Main Body: Left Linear Beats Track + Right Stage/Editor */}
+        {mode === 'chapters' ? (
+          <div className="flex-grow min-h-0 overflow-hidden">{chaptersPanel}</div>
+        ) : (
         <div className="flex-grow min-h-0 flex flex-col lg:flex-row overflow-hidden">
           {/* Left Rail: Linear Story Points & Map Events */}
           <aside className="w-full lg:w-72 border-b lg:border-b-0 lg:border-r border-slate-800 bg-slate-950/60 p-3 flex flex-col gap-3 overflow-y-auto shrink-0">
             <div>
-              <p className="text-[11px] font-semibold text-slate-400 mb-2">
-                Linear Story Sequence
-              </p>
+              <p className="text-xs font-semibold text-slate-400 mb-2">
+                {t('Story beats (in order)')}</p>
               {linearDialogueEvents.length === 0 ? (
-                <p className="text-xs text-slate-500 p-2 bg-slate-900/60 border border-slate-800 rounded-md">
-                  No dialogues attached yet. Select any map event below to author beat #1.
-                </p>
+                <p className="text-xs text-slate-400 p-2 bg-slate-900/60 border border-slate-800 rounded-md">
+                  {t('No dialogues attached yet. Select any map event below to author beat #1.')}</p>
               ) : (
                 <div className="space-y-1.5">
                   {linearDialogueEvents.map((ev, idx) => {
@@ -584,6 +564,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                             onClick={() => {
                               setSelectedEventId(ev.id);
                               onJumpToHex(ev.hexId, ev.id);
+                              if (mode === 'cast') setMode('player');
                             }}
                             className="text-left min-w-0 flex-grow"
                           >
@@ -593,9 +574,8 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                               </span>
                               {d.title || getAnnotationLabel(ev)}
                             </p>
-                            <p className="text-[11px] text-slate-400 truncate mt-0.5">
-                              ({ev.hexId}) · {d.lines.length} lines
-                              {d.audioTrackUrl ? ' · Audio' : ''}
+                            <p className="text-xs text-slate-400 truncate mt-0.5">
+                              ({ev.hexId}) · {t('{n} lines', { n: d.lines.length })}{d.audioTrackUrl ? ` · ${t('Audio')}` : ''}
                               {d.sceneGifUrl ? ' · GIF' : ''}
                             </p>
                           </button>
@@ -604,8 +584,8 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                               type="button"
                               onClick={() => handleMoveLinearBeat(ev.id, -1)}
                               disabled={idx === 0}
-                              aria-label="Move beat earlier"
-                              className="p-0.5 text-slate-500 hover:text-white disabled:opacity-25"
+                              aria-label={t('Move beat earlier')}
+                              className="p-0.5 text-slate-400 hover:text-white disabled:opacity-25"
                             >
                               <ArrowUpIcon />
                             </button>
@@ -613,8 +593,8 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                               type="button"
                               onClick={() => handleMoveLinearBeat(ev.id, 1)}
                               disabled={idx === linearDialogueEvents.length - 1}
-                              aria-label="Move beat later"
-                              className="p-0.5 text-slate-500 hover:text-white disabled:opacity-25"
+                              aria-label={t('Move beat later')}
+                              className="p-0.5 text-slate-400 hover:text-white disabled:opacity-25"
                             >
                               <ArrowDownIcon />
                             </button>
@@ -629,9 +609,8 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
 
             {mapData.annotations.some((a) => !a.dialogue) && (
               <div className="pt-2 border-t border-slate-800">
-                <p className="text-[11px] font-semibold text-slate-400 mb-1.5">
-                  Other Map Events (Add Dialogue)
-                </p>
+                <p className="text-xs font-semibold text-slate-400 mb-1.5">
+                  {t('Other events (add dialogue)')}</p>
                 <div className="space-y-1 max-h-44 overflow-y-auto pr-0.5">
                   {mapData.annotations
                     .filter((a) => !a.dialogue)
@@ -650,7 +629,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                         }`}
                       >
                         <span className="truncate">{getAnnotationLabel(ev)}</span>
-                        <span className="font-mono text-[11px] text-slate-500 shrink-0">
+                        <span className="font-mono text-xs text-slate-400 shrink-0">
                           ({ev.hexId})
                         </span>
                       </button>
@@ -662,15 +641,15 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
 
           {/* Right Pane: Player OR Studio Editor */}
           <div className="flex-grow min-w-0 overflow-y-auto p-5">
-            {!selectedEvent ? (
+            {mode === 'cast' ? (
+              <div className="max-w-2xl">{castPanel}</div>
+            ) : !selectedEvent ? (
               <div className="h-full flex flex-col items-center justify-center text-center py-12 space-y-2">
                 <MessageSquareIcon className="w-8 h-8 text-slate-600" />
                 <p className="text-sm font-medium text-slate-300">
-                  No events exist on the map yet.
-                </p>
-                <p className="text-xs text-slate-500 max-w-sm">
-                  Click any hex tile on the map to create an event first, then attach character dialogues, animated GIFs, and audio tracks.
-                </p>
+                  {t('No events exist on the map yet.')}</p>
+                <p className="text-xs text-slate-400 max-w-sm">
+                  {t('Click any hex tile on the map to create an event first, then attach character dialogues, animated GIFs, and audio tracks.')}</p>
               </div>
             ) : mode === 'player' ? (
               <div className="space-y-4">
@@ -679,10 +658,10 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                   <div>
                     <div className="flex items-center gap-2 text-xs text-slate-400">
                       <span className="font-mono text-sky-400 font-semibold tabular-nums">
-                        Beat #{selectedEvent.dialogue?.linearOrder ?? '—'}
+                        {t('Beat #{n}', { n: selectedEvent.dialogue?.linearOrder ?? '—' })}
                       </span>
                       <span>·</span>
-                      <span>Hex ({selectedEvent.hexId})</span>
+                      <span>{t('Hex ({id})', { id: selectedEvent.hexId })}</span>
                       <span>·</span>
                       <span>{formatTurnActivation(selectedEvent.turnActivation, turnLabel)}</span>
                     </div>
@@ -694,18 +673,16 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => onJumpToHex(selectedEvent.hexId, selectedEvent.id)}
+                      onClick={() => onLocateHex(selectedEvent.hexId, selectedEvent.id)}
                       className="px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md flex items-center gap-1 whitespace-nowrap shrink-0"
                     >
-                      <MapPinIcon /> Locate Hex
-                    </button>
+                      <MapPinIcon /> {t('Locate Hex')}</button>
                     <button
                       type="button"
                       onClick={() => setMode('editor')}
                       className="px-3 py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-500 rounded-md whitespace-nowrap shrink-0"
                     >
-                      Edit Scene
-                    </button>
+                      {t('Edit Scene')}</button>
                   </div>
                 </div>
 
@@ -713,15 +690,13 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                 {!selectedEvent.dialogue ? (
                   <div className="p-8 bg-slate-950/70 border border-slate-800 rounded-xl text-center space-y-3">
                     <p className="text-sm text-slate-300">
-                      This event does not have a dialogue sequence yet.
-                    </p>
+                      {t('This event does not have a dialogue sequence yet.')}</p>
                     <button
                       type="button"
                       onClick={() => setMode('editor')}
                       className="px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-500 rounded-lg"
                     >
-                      Create Dialogue for This Event
-                    </button>
+                      {t('Create Dialogue for This Event')}</button>
                   </div>
                 ) : (
                   <>
@@ -732,14 +707,14 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                           {activeCharacterGif && isSafeMediaUrl(activeCharacterGif) ? (
                             <img
                               src={activeCharacterGif}
-                              alt={activePlayerLine?.speakerName || 'Character GIF'}
+                              alt={activePlayerLine?.speakerName || t('Character GIF')}
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-contain"
                             />
                           ) : activeSceneGif && isSafeMediaUrl(activeSceneGif) ? (
                             <img
                               src={activeSceneGif}
-                              alt="Scene GIF"
+                              alt={t('Scene GIF')}
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
@@ -756,7 +731,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                                   .toUpperCase()}
                               </div>
                               <p className="text-xs text-slate-400">
-                                {activePlayerLine?.speakerName || 'No GIF attached'}
+                                {activePlayerLine?.speakerName || t('No GIF attached')}
                               </p>
                             </div>
                           )}
@@ -766,7 +741,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                             isSafeMediaUrl(activeSceneGif) && (
                               <img
                                 src={activeSceneGif}
-                                alt="Scene backdrop thumbnail"
+                                alt={t('Scene backdrop thumbnail')}
                                 referrerPolicy="no-referrer"
                                 className="absolute bottom-2 right-2 w-20 h-14 object-cover rounded border border-slate-700 shadow-md"
                               />
@@ -780,7 +755,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                               <div className="flex items-center gap-1.5 text-xs text-slate-300">
                                 <Volume2Icon className="w-3.5 h-3.5 text-sky-400" />
                                 <span className="truncate font-medium">
-                                  {selectedEvent.dialogue.audioTrackName || 'Dialogue Audio Track'}
+                                  {selectedEvent.dialogue.audioTrackName || t('Dialogue Audio Track')}
                                 </span>
                               </div>
                               <audio
@@ -816,8 +791,8 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                                     </>
                                   )}
                                 </div>
-                                <span className="font-mono text-xs text-slate-500 tabular-nums">
-                                  Line {activeLineIdx + 1} / {activePlayerLines.length}
+                                <span className="font-mono text-xs text-slate-400 tabular-nums">
+                                  {t('Line {n} / {total}', { n: activeLineIdx + 1, total: activePlayerLines.length })}
                                 </span>
                               </div>
                               <p className="text-sm text-slate-100 leading-relaxed">
@@ -842,8 +817,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                                   disabled={linearDialogueEvents.length <= 1}
                                   className="px-2.5 py-1.5 text-xs bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 rounded-md flex items-center gap-1"
                                 >
-                                  <SkipBackIcon /> Prev Beat
-                                </button>
+                                  <SkipBackIcon /> {t('Prev Beat')}</button>
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -852,8 +826,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                                   disabled={activeLineIdx === 0}
                                   className="px-2.5 py-1.5 text-xs bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 rounded-md"
                                 >
-                                  Prev Line
-                                </button>
+                                  {t('Prev Line')}</button>
                                 <button
                                   type="button"
                                   onClick={() => setIsAutoPlaying((p) => !p)}
@@ -864,7 +837,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                                   }`}
                                 >
                                   {isAutoPlaying ? <PauseIcon /> : <PlayIcon />}
-                                  {isAutoPlaying ? 'Pause' : 'Play Linear'}
+                                  {isAutoPlaying ? t('Pause') : t('Play Linear')}
                                 </button>
                                 <button
                                   type="button"
@@ -876,15 +849,14 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                                   disabled={activeLineIdx >= activePlayerLines.length - 1}
                                   className="px-2.5 py-1.5 text-xs bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 rounded-md"
                                 >
-                                  Next Line
-                                </button>
+                                  {t('Next Line')}</button>
                                 <button
                                   type="button"
                                   onClick={() => handleStepBeat(1)}
                                   disabled={linearDialogueEvents.length <= 1}
                                   className="px-2.5 py-1.5 text-xs bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 rounded-md flex items-center gap-1"
                                 >
-                                  Next Beat <SkipForwardIcon />
+                                  {t('Next Beat')}{' '}<SkipForwardIcon />
                                 </button>
                               </div>
                             </div>
@@ -913,10 +885,9 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                         ) : (
                           <div className="p-4 bg-slate-900/90 border border-slate-800 rounded-lg space-y-2">
                             <p className="text-xs font-semibold text-slate-300">
-                              Stored Dialogue Script
-                            </p>
+                              {t('Stored Dialogue Script')}</p>
                             <p className="text-sm text-slate-200 whitespace-pre-wrap leading-relaxed">
-                              {selectedEvent.dialogue.fullScriptText || 'No text lines recorded.'}
+                              {selectedEvent.dialogue.fullScriptText || t('No text lines recorded.')}
                             </p>
                           </div>
                         )}
@@ -931,7 +902,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
                   <div className="md:col-span-9">
                     <label className="block text-xs font-medium text-slate-400 mb-1">
-                      Dialogue / Cutscene Title (Hex {selectedEvent.hexId})
+                      {t('Scene title (hex {id})', { id: selectedEvent.hexId })}
                     </label>
                     <input
                       type="text"
@@ -942,8 +913,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                   </div>
                   <div className="md:col-span-3">
                     <label className="block text-xs font-medium text-slate-400 mb-1">
-                      Linear Beat #
-                    </label>
+                      {t('Linear Beat #')}</label>
                     <input
                       type="number"
                       min={1}
@@ -962,22 +932,20 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                   <div className="space-y-2 p-3 bg-slate-950/70 border border-slate-800 rounded-lg">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                        <FilmIcon className="w-4 h-4 text-sky-400" /> Scene GIF (Optional)
-                      </span>
+                        <FilmIcon className="w-4 h-4 text-sky-400" /> {t('Scene GIF (Optional)')}</span>
                       {sceneGifUrl && (
                         <button
                           type="button"
                           onClick={() => setSceneGifUrl('')}
-                          className="text-[11px] text-rose-400 hover:text-rose-300"
+                          className="text-xs text-rose-400 hover:text-rose-300"
                         >
-                          Clear
-                        </button>
+                          {t('Clear')}</button>
                       )}
                     </div>
                     {sceneGifUrl && isSafeMediaUrl(sceneGifUrl) && (
                       <img
                         src={sceneGifUrl}
-                        alt="Scene GIF preview"
+                        alt={t('Scene GIF preview')}
                         referrerPolicy="no-referrer"
                         className="w-full h-28 object-cover rounded-md bg-slate-900 border border-slate-800"
                       />
@@ -987,12 +955,11 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                         type="text"
                         value={sceneGifUrl}
                         onChange={(e) => setSceneGifUrl(e.target.value)}
-                        placeholder="Paste GIF URL or upload..."
+                        placeholder={t('Paste GIF URL or upload...')}
                         className="flex-grow px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 placeholder-slate-500"
                       />
                       <label className="px-2.5 py-1.5 text-xs text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0">
-                        <UploadIcon /> File
-                        <input
+                        <UploadIcon /> {t('File')}<input
                           type="file"
                           accept="image/gif,image/webp,image/png,image/svg+xml"
                           onChange={(e) => {
@@ -1008,7 +975,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                         type="text"
                         value={sceneGifPrompt}
                         onChange={(e) => setSceneGifPrompt(e.target.value)}
-                        placeholder="AI animated scene GIF prompt..."
+                        placeholder={t('AI animated scene GIF prompt...')}
                         className="flex-grow px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 placeholder-slate-500"
                       />
                       <button
@@ -1018,7 +985,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                         className="px-2.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-400 rounded-md flex items-center gap-1 whitespace-nowrap shrink-0"
                       >
                         <SparklesIcon />
-                        {busyAction === 'scene-gif' ? 'Generating...' : 'AI GIF'}
+                        {busyAction === 'scene-gif' ? t('Generating...') : t('AI GIF')}
                       </button>
                     </div>
                   </div>
@@ -1027,8 +994,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                   <div className="space-y-2 p-3 bg-slate-950/70 border border-slate-800 rounded-lg">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                        <Volume2Icon className="w-4 h-4 text-sky-400" /> Separate Audio Track
-                      </span>
+                        <Volume2Icon className="w-4 h-4 text-sky-400" /> {t('Separate Audio Track')}</span>
                       {audioTrackUrl && (
                         <button
                           type="button"
@@ -1036,10 +1002,9 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                             setAudioTrackUrl('');
                             setAudioTrackName('');
                           }}
-                          className="text-[11px] text-rose-400 hover:text-rose-300"
+                          className="text-xs text-rose-400 hover:text-rose-300"
                         >
-                          Remove
-                        </button>
+                          {t('Remove')}</button>
                       )}
                     </div>
                     {audioTrackUrl && isSafeMediaUrl(audioTrackUrl) && (
@@ -1050,14 +1015,13 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                         type="text"
                         value={audioTrackName}
                         onChange={(e) => setAudioTrackName(e.target.value)}
-                        placeholder="Track label (e.g. Tavern briefing voice)"
+                        placeholder={t('Track label (e.g. Tavern briefing voice)')}
                         className="flex-grow px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 placeholder-slate-500"
                       />
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <label className="px-2.5 py-1.5 text-xs text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0">
-                        <UploadIcon /> Audio File
-                        <input
+                        <UploadIcon /> {t('Audio File')}<input
                           type="file"
                           accept="audio/*"
                           onChange={(e) => {
@@ -1082,7 +1046,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                         }`}
                       >
                         {isRecording ? <SquareIcon /> : <MicIcon />}
-                        {isRecording ? 'Stop Mic' : 'Record'}
+                        {isRecording ? t('Stop Mic') : t('Record')}
                       </button>
                       <button
                         type="button"
@@ -1091,7 +1055,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                         className="px-2.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-400 rounded-md flex items-center gap-1 whitespace-nowrap shrink-0"
                       >
                         <SparklesIcon />
-                        {busyAction === 'audio-track' ? 'Synthesizing...' : 'AI Voice Track'}
+                        {busyAction === 'audio-track' ? t('Synthesizing...') : t('AI Voice Track')}
                       </button>
                     </div>
                   </div>
@@ -1102,8 +1066,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                       <SparklesIcon className="w-4 h-4 text-sky-400" />
-                      Generate Dialogue Script from Reference Characters
-                    </span>
+                      {t('Generate Dialogue Script from Reference Characters')}</span>
                     <div className="flex items-center gap-2 text-xs">
                       <input
                         type="number"
@@ -1113,10 +1076,10 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                         onChange={(e) =>
                           setAiLineCount(Math.min(12, Math.max(1, parseInt(e.target.value, 10) || 4)))
                         }
-                        title="Lines count"
+                        title={t('Lines count')}
                         className="w-14 px-2 py-1 font-mono bg-slate-900 border border-slate-800 rounded text-slate-100"
                       />
-                      <span className="text-slate-400">lines</span>
+                      <span className="text-slate-400">{t('lines')}</span>
                     </div>
                   </div>
 
@@ -1154,14 +1117,14 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                       type="text"
                       value={aiPrompt}
                       onChange={(e) => setAiPrompt(e.target.value)}
-                      placeholder="Scene direction (e.g. Debate whether to cross the cursed bridge)..."
+                      placeholder={t('Scene direction (e.g. Debate whether to cross the cursed bridge)...')}
                       className="flex-grow px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 placeholder-slate-500"
                     />
                     <input
                       type="text"
                       value={aiTone}
                       onChange={(e) => setAiTone(e.target.value)}
-                      placeholder="Tone..."
+                      placeholder={t('Tone...')}
                       className="w-36 px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 placeholder-slate-500"
                     />
                     <button
@@ -1170,7 +1133,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                       disabled={busyAction !== null}
                       className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-400 rounded-md whitespace-nowrap shrink-0"
                     >
-                      {busyAction === 'dialogue' ? 'Writing...' : 'Generate Script'}
+                      {busyAction === 'dialogue' ? t('Writing...') : t('Generate Script')}
                     </button>
                   </div>
                 </div>
@@ -1179,15 +1142,14 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-slate-300">
-                      Dialogue Lines ({lines.length})
+                      {t('Dialogue lines ({n})', { n: lines.length })}
                     </span>
                     <button
                       type="button"
                       onClick={handleAddManualLine}
                       className="px-2.5 py-1 text-xs font-semibold text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md flex items-center gap-1"
                     >
-                      <AddIcon /> Add Line
-                    </button>
+                      <AddIcon /> {t('Add Line')}</button>
                   </div>
 
                   <div className="space-y-2.5">
@@ -1200,7 +1162,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                           className="p-3 bg-slate-950/70 border border-slate-800 rounded-lg space-y-2"
                         >
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-xs text-slate-500 tabular-nums w-6">
+                            <span className="font-mono text-xs text-slate-400 tabular-nums w-6">
                               #{idx + 1}
                             </span>
                             <select
@@ -1215,7 +1177,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                               }}
                               className="px-2 py-1 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100"
                             >
-                              <option value="">Custom Speaker</option>
+                              <option value="">{t('Custom Speaker')}</option>
                               {characters.map((ch) => (
                                 <option key={ch.id} value={ch.id}>
                                   {ch.name}
@@ -1229,7 +1191,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                               onChange={(e) =>
                                 handleUpdateLine(line.id, { speakerName: e.target.value })
                               }
-                              placeholder="Speaker"
+                              placeholder={t('Speaker')}
                               className="w-32 px-2 py-1 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100"
                             />
 
@@ -1242,7 +1204,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                             >
                               {DIALOGUE_EMOTION_OPTIONS.map((em) => (
                                 <option key={em} value={em}>
-                                  {em}
+                                  {t(em)}
                                 </option>
                               ))}
                             </select>
@@ -1252,15 +1214,14 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                                 type="button"
                                 onClick={() => handleGenerateLineGif(line)}
                                 disabled={busyAction !== null}
-                                title="Generate AI character reaction GIF for this line"
-                                className="px-2 py-1 text-[11px] font-medium text-indigo-300 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded flex items-center gap-1"
+                                title={t('Generate AI character reaction GIF for this line')}
+                                className="px-2 py-1 text-xs font-medium text-indigo-300 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded flex items-center gap-1"
                               >
                                 <FilmIcon className="w-3 h-3" />
-                                {busyAction === `gif-${line.id}` ? '...' : 'AI GIF'}
+                                {busyAction === `gif-${line.id}` ? '...' : t('AI GIF')}
                               </button>
-                              <label className="px-2 py-1 text-[11px] font-medium text-slate-300 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded cursor-pointer">
-                                GIF File
-                                <input
+                              <label className="px-2 py-1 text-xs font-medium text-slate-300 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded cursor-pointer">
+                                {t('GIF File')}<input
                                   type="file"
                                   accept="image/gif,image/webp,image/png,image/svg+xml"
                                   onChange={(e) => {
@@ -1278,18 +1239,18 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                                 type="button"
                                 onClick={() => handleGenerateLineAudio(line)}
                                 disabled={busyAction !== null}
-                                title="Generate AI voice clip for this line"
-                                className="px-2 py-1 text-[11px] font-medium text-sky-300 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded flex items-center gap-1"
+                                title={t('Generate AI voice clip for this line')}
+                                className="px-2 py-1 text-xs font-medium text-sky-300 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded flex items-center gap-1"
                               >
                                 <Volume2Icon className="w-3 h-3" />
-                                {busyAction === `audio-${line.id}` ? '...' : 'AI Voice'}
+                                {busyAction === `audio-${line.id}` ? '...' : t('AI Voice')}
                               </button>
                               <button
                                 type="button"
                                 onClick={() =>
                                   setLines((prev) => prev.filter((item) => item.id !== line.id))
                                 }
-                                aria-label="Remove line"
+                                aria-label={t('Remove line')}
                                 className="p-1 text-slate-400 hover:text-rose-400"
                               >
                                 <DeleteIcon />
@@ -1312,7 +1273,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                               onChange={(e) =>
                                 handleUpdateLine(line.id, { text: e.target.value })
                               }
-                              placeholder="Spoken dialogue line..."
+                              placeholder={t('Spoken dialogue line...')}
                               className="flex-grow px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100 placeholder-slate-500"
                             />
                           </div>
@@ -1330,23 +1291,21 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-xs font-medium text-slate-400">
-                      Stored Full Text Transcript
-                    </label>
+                      {t('Stored Full Text Transcript')}</label>
                     {lines.length > 0 && (
                       <button
                         type="button"
                         onClick={() => setFullScriptText(syncDialogueFullText({ lines }))}
-                        className="text-[11px] text-sky-400 hover:text-sky-300"
+                        className="text-xs text-sky-400 hover:text-sky-300"
                       >
-                        Sync from lines
-                      </button>
+                        {t('Sync from lines')}</button>
                     )}
                   </div>
                   <textarea
                     rows={3}
                     value={fullScriptText}
                     onChange={(e) => setFullScriptText(e.target.value)}
-                    placeholder="Optional complete narrative / dialogue text..."
+                    placeholder={t('Optional complete narrative / dialogue text...')}
                     className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-slate-100 placeholder-slate-500"
                   />
                 </div>
@@ -1367,8 +1326,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                       }}
                       className="px-3 py-2 text-xs font-medium text-rose-300 bg-rose-950/40 hover:bg-rose-950 border border-rose-800/60 rounded-lg"
                     >
-                      Remove Dialogue
-                    </button>
+                      {t('Remove Dialogue')}</button>
                   ) : (
                     <span />
                   )}
@@ -1379,20 +1337,19 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                       onClick={() => setMode('player')}
                       className="px-4 py-2 text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 rounded-lg"
                     >
-                      Cancel
-                    </button>
+                      {t('Cancel')}</button>
                     <button
                       type="submit"
                       className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg flex items-center gap-1.5"
                     >
-                      <SaveIcon /> Save Dialogue
-                    </button>
+                      <SaveIcon /> {t('Save Dialogue')}</button>
                   </div>
                 </div>
               </form>
             )}
           </div>
         </div>
+        )}
       </div>
     </div>
   );

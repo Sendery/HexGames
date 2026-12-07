@@ -23,6 +23,9 @@ import {
   DEFAULT_HEX_SIZE,
   DEFAULT_TIMELINE_CONFIG,
   REGION_COLOR_PALETTE,
+  MAP_ASPECT_OPTIONS,
+  PROCEDURAL_THEMES,
+  resetSessionUiState,
 } from '../constants';
 import {
   doesAnnotationTriggerOnTurn,
@@ -33,6 +36,7 @@ import {
   generateMarkdownLegend,
   getAnnotationLabel,
   getCoordinationAlerts,
+  linkFollowUp,
   getHexDistance,
   getHexNeighbors,
   getHexesInRadius,
@@ -51,6 +55,31 @@ import {
   generateAiSpeechAudio,
 } from '../server/aiDialogueGenerator';
 import { WorkspaceSnapshot, workspaceStore } from '../server/workspaceStore';
+import {
+  CanvasToolSchema,
+  CompendiumTabSchema,
+  CategorySchema,
+  EventEditorModeSchema,
+  EventStatusSchema,
+  SidebarTabSchema,
+  StoryModeSchema,
+  TimelineTabSchema,
+  ViewSchema,
+} from '../server/uiStateSchema';
+import { renderMapPng, renderProceduralMapDataUrl } from '../server/imageRendering';
+import { sessionBridge, sessionStore } from '../server/sessionStore';
+import { buildPlayerTableState } from '../services/playerView';
+import { buildStoryFlow, storyFlowToMermaid } from '../services/storyFlow';
+import {
+  generateCompendiumMarkdown,
+  getInventoryDetails,
+  normalizeStats,
+  setInventory,
+} from '../services/compendium';
+import { generateStoryMarkdown } from '../services/storyChapters';
+import { registerCompendiumAndChapterTools } from './compendiumTools';
+import { LOCALES } from '../i18n/index';
+import type { SessionInfo } from '../types';
 
 const categoryValues = Object.values(AnnotationCategory) as [
   AnnotationCategory,
@@ -72,7 +101,7 @@ const TurnActivationSchema = z.object({
 const StatusSchema = z.enum(['scheduled', 'active', 'resolved', 'cancelled']);
 const PrioritySchema = z.enum(['low', 'normal', 'high', 'critical']);
 const OrientationSchema = z.enum(['pointy', 'flat']);
-const ViewSchema = z.enum([View.Setup, View.Editor, View.Export]);
+type ProceduralThemeId = (typeof PROCEDURAL_THEMES)[number]['id'];
 const VoiceNameSchema = z.enum(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
 
 const OptionalMediaUrlSchema = z
@@ -81,6 +110,24 @@ const OptionalMediaUrlSchema = z
   .refine((val) => val.trim() === '' || isSafeMediaUrl(val), {
     message: 'Media URL must use https://, http://, /, or a safe image/audio base64 data URI.',
   });
+
+const MediaUrlSchema = z
+  .string()
+  .max(12_000_000)
+  .refine((val) => isSafeMediaUrl(val), {
+    message: 'Media URL must use https://, http://, /, or a safe image/audio base64 data URI.',
+  });
+
+const CharacterStatsSchema = z.object({
+  level: z.number().int().min(0).max(999),
+  health: z.number().int().min(0).max(99_999),
+  strength: z.number().int().min(0).max(999),
+  dexterity: z.number().int().min(0).max(999),
+  cunning: z.number().int().min(0).max(999),
+  baseDie: z.string().regex(/^\d{0,2}d\d{1,3}([+-]\d{1,3})?$/i, 'Dice notation like d6, 2d8 or d20+1'),
+});
+
+const InventoryEntrySchema = z.object({ itemId: z.string(), quantity: z.number().int().min(1).max(99_999) });
 
 const DialogueLineInputSchema = z.object({
   id: z.string().optional(),
@@ -93,6 +140,24 @@ const DialogueLineInputSchema = z.object({
   audioUrl: OptionalMediaUrlSchema.optional(),
   durationSec: z.number().min(1).max(60).optional(),
 });
+
+/** Session actions run on the HTTP server's session when the stdio process is bridged to it. */
+async function sessionCall(path: string, method: 'GET' | 'POST' | 'DELETE' = 'GET'): Promise<SessionInfo> {
+  if (!sessionBridge.baseUrl) {
+    if (path === '/api/session/rotate') return sessionStore.rotateRoomCode();
+    if (path.startsWith('/api/session/players/')) {
+      if (!sessionStore.removePlayer(path.split('/').pop()!)) throw new Error('Player not found.');
+      return sessionStore.getInfo();
+    }
+    return sessionStore.getInfo();
+  }
+  const res = await fetch(`${sessionBridge.baseUrl}${path}`, { method });
+  const body = (await res.json()) as SessionInfo & { session?: SessionInfo; error?: string; gmKey?: string };
+  if (!res.ok) throw new Error(body.error ?? 'Session request failed.');
+  const info = body.session ?? body;
+  // Never hand the Game Master key to an agent.
+  return { roomCode: info.roomCode, players: info.players };
+}
 
 function okJson(payload: unknown) {
   return {
@@ -129,7 +194,7 @@ function normalizeTurnActivation(input?: TurnActivation): TurnActivation {
 }
 
 function summarizeWorkspace(snapshot: WorkspaceSnapshot, includeImageDataUrl = false) {
-  const { mapData, uiState, version, updatedAt, source } = snapshot;
+  const { mapData, uiState, version, updatedAt, source, history } = snapshot;
   if (!mapData) {
     return {
       version,
@@ -137,6 +202,7 @@ function summarizeWorkspace(snapshot: WorkspaceSnapshot, includeImageDataUrl = f
       source,
       hasMap: false,
       uiState,
+      history,
       map: null,
     };
   }
@@ -151,6 +217,7 @@ function summarizeWorkspace(snapshot: WorkspaceSnapshot, includeImageDataUrl = f
     source,
     hasMap: true,
     uiState,
+    history,
     map: {
       name: mapData.name ?? 'Untitled Realm',
       ...(includeImageDataUrl ? { image: mapData.image } : {}),
@@ -189,8 +256,16 @@ function summarizeWorkspace(snapshot: WorkspaceSnapshot, includeImageDataUrl = f
 export function createHexMapMcpServer(): McpServer {
   const server = new McpServer({
     name: 'hex-map-creator',
-    version: '2.0.0',
+    version: '2.1.0',
   });
+
+  // Every tool call marks the agent as active so the browser can show "Agent active".
+  const registerTool = server.registerTool.bind(server);
+  server.registerTool = ((name: string, config: unknown, handler: (...args: unknown[]) => unknown) =>
+    registerTool(name, config as never, (async (...args: unknown[]) => {
+      workspaceStore.noteAgentActivity();
+      return handler(...args);
+    }) as never)) as typeof server.registerTool;
 
   // =========================================================================
   // 1. WORKSPACE & MAP SETUP TOOLS
@@ -292,6 +367,44 @@ export function createHexMapMcpServer(): McpServer {
   );
 
   server.registerTool(
+    'create_procedural_map',
+    {
+      title: 'Create Procedural Map',
+      description:
+        'Generate terrain artwork from a theme and seed (Setup > Procedural, no API key needed) and open it as the active map. The same theme + seed + aspect ratio always gives the same image.',
+      inputSchema: {
+        theme: z
+          .enum(PROCEDURAL_THEMES.map((t) => t.id) as [ProceduralThemeId, ...ProceduralThemeId[]])
+          .describe(PROCEDURAL_THEMES.map((t) => `${t.id}: ${t.label}`).join('; ')),
+        seed: z.number().int().min(0).max(2_147_483_647).optional().describe('Random if omitted'),
+        aspectRatio: z.enum(['4:3', '16:9', '1:1', '3:4']).optional(),
+        name: z.string().min(1).max(120).optional(),
+        hexSize: z.number().min(12).max(200).optional(),
+        orientation: OrientationSchema.optional(),
+        gridColor: z.string().optional(),
+        gridOpacity: z.number().min(0.05).max(1).optional(),
+      },
+    },
+    async ({ theme, seed, aspectRatio = '4:3', name, hexSize, orientation, gridColor, gridOpacity }) => {
+      const resolvedSeed = seed ?? Math.floor(Math.random() * 90000) + 10000;
+      const aspect = MAP_ASPECT_OPTIONS.find((a) => a.id === aspectRatio) ?? MAP_ASPECT_OPTIONS[0];
+      const imageDataUrl = renderProceduralMapDataUrl(theme, resolvedSeed, aspect.width, aspect.height);
+      const themeMeta = PROCEDURAL_THEMES.find((t) => t.id === theme);
+      const snap = workspaceStore.createNewMap({
+        name: name ?? `${themeMeta?.label ?? theme} #${resolvedSeed % 1000}`,
+        width: aspect.width,
+        height: aspect.height,
+        hexSize,
+        orientation,
+        gridColor,
+        gridOpacity,
+        imageDataUrl,
+      });
+      return okJson({ theme, seed: resolvedSeed, aspectRatio, workspace: summarizeWorkspace(snap) });
+    }
+  );
+
+  server.registerTool(
     'import_map_json',
     {
       title: 'Import Map JSON',
@@ -312,14 +425,7 @@ export function createHexMapMcpServer(): McpServer {
       }
       const snap = workspaceStore.replaceFromSync(
         raw,
-        {
-          view: View.Editor,
-          focusedHexId: null,
-          focusedEventId: null,
-          measureHexIds: [null, null],
-          focusedDialogueEventId: null,
-          activeDialogueLineIndex: null,
-        },
+        resetSessionUiState(workspaceStore.getSnapshot().uiState, View.Editor),
         'mcp'
       );
       return okJson(summarizeWorkspace(snap));
@@ -330,21 +436,13 @@ export function createHexMapMcpServer(): McpServer {
     'reset_workspace',
     {
       title: 'Reset Workspace',
-      description: 'Clear the current map and return the UI to the Setup screen.',
+      description:
+        'Close the current map and return the UI to the Setup screen ("New map" in the header). Reversible with `undo`.',
     },
     async () => {
       const snap = workspaceStore.replaceFromSync(
         null,
-        {
-          view: View.Setup,
-          turnFilterEnabled: true,
-          currentTurn: 1,
-          focusedHexId: null,
-          focusedEventId: null,
-          measureHexIds: [null, null],
-          focusedDialogueEventId: null,
-          activeDialogueLineIndex: null,
-        },
+        resetSessionUiState(workspaceStore.getSnapshot().uiState, View.Setup),
         'mcp'
       );
       return okJson(summarizeWorkspace(snap));
@@ -411,7 +509,7 @@ export function createHexMapMcpServer(): McpServer {
     {
       title: 'Set Workspace View & Focus',
       description:
-        'Switch the active screen (setup/editor/export), focus a specific hex or event on the live canvas, or clear measurement markers.',
+        'Low-level UI state setter: switch workspace (setup/editor=Map/timeline/story/export), focus a hex or event, set measurement markers, turn filter, or focused story beat. Prefer `navigate`, `select_hex` and `control_playback` for common tasks.',
       inputSchema: {
         view: ViewSchema.optional(),
         focusedHexId: z.string().nullable().optional(),
@@ -425,13 +523,377 @@ export function createHexMapMcpServer(): McpServer {
     },
     async (args) => {
       const snap = workspaceStore.getSnapshot();
-      if ((args.view === View.Editor || args.view === View.Export) && !snap.mapData) {
-        throw new Error('Cannot switch to editor/export without an active map.');
+      if (args.view && args.view !== View.Setup && !snap.mapData) {
+        throw new Error(`Cannot open the ${args.view} workspace without an active map.`);
       }
       const next = workspaceStore.updateUIState(args, 'mcp');
       return okJson({ uiState: next.uiState, version: next.version });
     }
   );
+
+
+  // =========================================================================
+  // 1b. UI CONTROL TOOLS (everything a person can click in the browser)
+  // =========================================================================
+
+  const requireMapForView = (view?: View) => {
+    if (view && view !== View.Setup && !workspaceStore.getSnapshot().mapData) {
+      throw new Error(`Cannot open the ${view} workspace without an active map.`);
+    }
+  };
+
+  server.registerTool(
+    'navigate',
+    {
+      title: 'Navigate Workspaces',
+      description:
+        'Switch the header workspace (setup, editor = Map, timeline, story, compendium, export) and optionally the sub-tab inside it: Map sidebar tab (events/regions), Timeline tab (matrix = Schedule, flow = Story flow, manage = Events, milestones = Phases, alerts), Story mode (player = Play, editor = Edit, cast = Cast, chapters = Chapters) or Compendium tab (items = Items, rules = Rules).',
+      inputSchema: {
+        view: ViewSchema.optional(),
+        sidebarTab: SidebarTabSchema.optional().describe('Map workspace sidebar tab'),
+        timelineTab: TimelineTabSchema.optional().describe('Timeline workspace tab'),
+        storyMode: StoryModeSchema.optional().describe('Story workspace mode'),
+        storyEventId: z
+          .string()
+          .optional()
+          .describe('Story beat / event to open when navigating to the story workspace'),
+        compendiumTab: CompendiumTabSchema.optional().describe('Compendium workspace tab'),
+        chapterId: z
+          .string()
+          .nullable()
+          .optional()
+          .describe('Story › Chapters: chapter to open (null = story summary). Opens the Chapters mode.'),
+      },
+    },
+    async ({ view, sidebarTab, timelineTab, storyMode, storyEventId, compendiumTab, chapterId }) => {
+      requireMapForView(view);
+      if (storyEventId && !workspaceStore.requireMap().annotations.some((a) => a.id === storyEventId)) {
+        throw new Error(`Event "${storyEventId}" not found.`);
+      }
+      if (chapterId && !(workspaceStore.requireMap().chapters || []).some((c) => c.id === chapterId)) {
+        throw new Error(`Chapter "${chapterId}" not found.`);
+      }
+      const next = workspaceStore.updateUIState(
+        {
+          ...(view ? { view } : {}),
+          ...(sidebarTab ? { sidebarTab } : {}),
+          ...(timelineTab ? { timelineTab } : {}),
+          ...(storyMode ? { storyMode } : {}),
+          ...(storyEventId
+            ? { focusedDialogueEventId: storyEventId, activeDialogueLineIndex: 0 }
+            : {}),
+          ...(compendiumTab ? { compendiumTab } : {}),
+          ...(chapterId !== undefined ? { focusedChapterId: chapterId, storyMode: 'chapters' as const } : {}),
+        },
+        'mcp'
+      );
+      return okJson({ uiState: next.uiState, version: next.version });
+    }
+  );
+
+  server.registerTool(
+    'set_active_tool',
+    {
+      title: 'Select Map Tool',
+      description:
+        'Pick the Map workspace canvas tool, like the toolbar buttons / keys 1-3: inspect (click selects hexes), pan (drag moves the view) or measure (click two hexes to measure distance).',
+      inputSchema: { tool: CanvasToolSchema },
+    },
+    async ({ tool }) => {
+      const next = workspaceStore.updateUIState(
+        { activeTool: tool, ...(tool !== 'measure' ? { measureHexIds: [null, null] } : {}) },
+        'mcp'
+      );
+      return okJson({ activeTool: next.uiState.activeTool, version: next.version });
+    }
+  );
+
+  server.registerTool(
+    'set_layer_visibility',
+    {
+      title: 'Set Map Layers',
+      description:
+        'Change the Map "Layers" menu: hex grid, coordinates, region outlines and tint, event dependency links, story path, grid color/opacity, hover magnifier and "Preview as player". Grid/coordinate/tint settings are saved with the map; the rest are view preferences.',
+      inputSchema: {
+        showGrid: z.boolean().optional(),
+        showCoordinates: z.boolean().optional(),
+        showRegions: z.boolean().optional(),
+        showRegionFills: z.boolean().optional().describe('Tint region interiors'),
+        showEventLinks: z.boolean().optional(),
+        showStoryPath: z.boolean().optional().describe('Show the linear story path between dialogue beats'),
+        gridOpacity: z.number().min(0.05).max(1).optional(),
+        gridColor: z.string().optional(),
+        hoverZoom: z.number().min(1).max(4).optional().describe('Hover magnifier strength, 1 = off'),
+        previewPlayerView: z
+          .boolean()
+          .optional()
+          .describe('"Preview as player": show the Map exactly as players see it on the current turn'),
+      },
+    },
+    async (args) => {
+      const mapKeys = ['showGrid', 'showCoordinates', 'showRegionFills', 'gridOpacity', 'gridColor'] as const;
+      const configPatch = Object.fromEntries(
+        mapKeys.filter((k) => args[k] !== undefined).map((k) => [k, args[k]])
+      );
+      if (Object.keys(configPatch).length > 0) {
+        workspaceStore.mutateMap((current) => ({
+          ...current,
+          config: { ...current.config, ...configPatch },
+        }));
+      } else {
+        workspaceStore.requireMap();
+      }
+      const layers = Object.fromEntries(
+        (['showRegions', 'showEventLinks', 'showStoryPath', 'hoverZoom', 'previewPlayerView'] as const)
+          .filter((k) => args[k] !== undefined)
+          .map((k) => [k, args[k]])
+      );
+      const next = workspaceStore.updateUIState({ layers }, 'mcp');
+      return okJson({
+        mapConfig: next.mapData?.config,
+        layers: next.uiState.layers,
+        version: next.version,
+      });
+    }
+  );
+
+  server.registerTool(
+    'set_event_filters',
+    {
+      title: 'Filter Events',
+      description:
+        'Set the Map event filters (search box, category and status toggles). Hidden categories/statuses disappear from the event list and the canvas. Use reset to show everything again.',
+      inputSchema: {
+        search: z.string().max(200).optional(),
+        categories: z
+          .partialRecord(CategorySchema, z.boolean())
+          .optional()
+          .describe('e.g. {"Enemy": false} hides enemy events'),
+        statuses: z.partialRecord(EventStatusSchema, z.boolean()).optional(),
+        reset: z.boolean().optional().describe('Show all categories/statuses and clear search first'),
+      },
+    },
+    async ({ search, categories, statuses, reset }) => {
+      workspaceStore.requireMap();
+      const base = reset
+        ? {
+            search: '',
+            categories: Object.fromEntries(categoryValues.map((c) => [c, true])),
+            statuses: { scheduled: true, active: true, resolved: true, cancelled: true },
+          }
+        : {};
+      const next = workspaceStore.updateUIState(
+        {
+          filters: {
+            ...base,
+            ...(search !== undefined ? { search } : {}),
+            categories: { ...(base.categories ?? {}), ...(categories ?? {}) },
+            statuses: { ...(base.statuses ?? {}), ...(statuses ?? {}) },
+          },
+        },
+        'mcp'
+      );
+      return okJson({ filters: next.uiState.filters, version: next.version });
+    }
+  );
+
+  server.registerTool(
+    'set_timeline_filters',
+    {
+      title: 'Filter Timeline Workspace',
+      description:
+        'Set the filter bar of the Timeline workspace (Schedule and Events tabs): search text, status, priority, category and grouping. Use list_events to read the filtered data itself.',
+      inputSchema: {
+        search: z.string().max(200).optional(),
+        status: z.union([EventStatusSchema, z.literal('all')]).optional(),
+        priority: z.enum(['low', 'normal', 'high', 'critical', 'all']).optional(),
+        category: z.union([CategorySchema, z.literal('all')]).optional(),
+        groupBy: z.enum(['none', 'category', 'status', 'region']).optional(),
+        open: z.boolean().optional().describe('Also switch to the Timeline workspace (default true)'),
+      },
+    },
+    async ({ open = true, ...patch }) => {
+      workspaceStore.requireMap();
+      const next = workspaceStore.updateUIState(
+        { timelineFilters: patch, ...(open ? { view: View.Timeline } : {}) },
+        'mcp'
+      );
+      return okJson({ timelineFilters: next.uiState.timelineFilters, version: next.version });
+    }
+  );
+
+  server.registerTool(
+    'control_viewport',
+    {
+      title: 'Control Map Camera',
+      description:
+        'Move the Map camera in every connected browser: fit the whole map, zoom in/out, set an exact zoom (1 = 100%), center on a hex, or center on a region (like clicking a region in the Regions tab).',
+      inputSchema: {
+        action: z.enum(['fit', 'zoom_in', 'zoom_out', 'set_zoom', 'center_hex', 'center_region']),
+        zoom: z.number().min(0.15).max(10).optional().describe('Required for set_zoom; optional minimum zoom for center_hex'),
+        hexId: z.string().optional().describe('Required for center_hex'),
+        regionId: z.string().optional().describe('Required for center_region'),
+      },
+    },
+    async ({ action, zoom, hexId, regionId }) => {
+      const mapData = workspaceStore.requireMap();
+      if (action === 'center_region') {
+        if (!regionId) throw new Error('regionId is required for center_region.');
+        if (!mapData.regions.some((r) => r.id === regionId)) throw new Error(`Region "${regionId}" not found.`);
+      }
+      if (action === 'set_zoom' && zoom === undefined) throw new Error('zoom is required for set_zoom.');
+      if (action === 'center_hex') {
+        if (!hexId) throw new Error('hexId is required for center_hex.');
+        if (!mapData.hexes.some((h) => h.id === hexId)) throw new Error(`Hex "${hexId}" not found.`);
+      }
+      const next = workspaceStore.updateUIState(
+        {
+          view: View.Editor,
+          viewportCommand: { action, zoom, hexId, regionId, nonce: Date.now() + Math.random() },
+          ...(action === 'center_hex' ? { focusedHexId: hexId } : {}),
+        },
+        'mcp'
+      );
+      return okJson({ viewportCommand: next.uiState.viewportCommand, version: next.version });
+    }
+  );
+
+  server.registerTool(
+    'select_hex',
+    {
+      title: 'Select Hex',
+      description:
+        'Select a hex like clicking it with the Inspect tool: it is highlighted and its details (regions, events) appear in the "Selected hex" panel. Pass null to clear the selection.',
+      inputSchema: {
+        hexId: z.string().nullable(),
+        center: z.boolean().optional().describe('Also center the camera on it (default true)'),
+      },
+    },
+    async ({ hexId, center = true }) => {
+      const mapData = workspaceStore.requireMap();
+      if (hexId && !mapData.hexes.some((h) => h.id === hexId)) {
+        throw new Error(`Hex "${hexId}" not found.`);
+      }
+      const next = workspaceStore.updateUIState(
+        {
+          view: View.Editor,
+          focusedHexId: hexId,
+          focusedEventId: null,
+          ...(hexId && center
+            ? { viewportCommand: { action: 'center_hex' as const, hexId, nonce: Date.now() + Math.random() } }
+            : {}),
+        },
+        'mcp'
+      );
+      const hexEvents = hexId ? mapData.annotations.filter((a) => a.hexId === hexId) : [];
+      return okJson({
+        focusedHexId: next.uiState.focusedHexId,
+        regions: hexId ? mapData.regions.filter((r) => r.hexIds.includes(hexId)).map((r) => r.name) : [],
+        events: hexEvents.map((a) => ({ id: a.id, title: getAnnotationLabel(a), category: a.category })),
+      });
+    }
+  );
+
+  server.registerTool(
+    'open_event_editor',
+    {
+      title: 'Open Event Editor Dialog',
+      description:
+        'Open the event dialog for a hex in the browser, as a person would from the Selected hex panel: list its events, start a new event (add), or edit an existing one (edit + eventId). To change data directly use create_event / update_event instead.',
+      inputSchema: {
+        hexId: z.string(),
+        mode: EventEditorModeSchema.optional().describe('Default: list (or edit when eventId is given)'),
+        eventId: z.string().optional(),
+      },
+    },
+    async ({ hexId, mode, eventId }) => {
+      const mapData = workspaceStore.requireMap();
+      if (!mapData.hexes.some((h) => h.id === hexId)) throw new Error(`Hex "${hexId}" not found.`);
+      if (eventId && !mapData.annotations.some((a) => a.id === eventId && a.hexId === hexId)) {
+        throw new Error(`Event "${eventId}" not found on hex ${hexId}.`);
+      }
+      const resolvedMode = mode ?? (eventId ? 'edit' : 'list');
+      if (resolvedMode === 'edit' && !eventId) throw new Error('eventId is required for edit mode.');
+      const next = workspaceStore.updateUIState(
+        {
+          view: View.Editor,
+          focusedHexId: hexId,
+          eventEditor: { hexId, eventId: eventId ?? null, mode: resolvedMode },
+        },
+        'mcp'
+      );
+      return okJson({ eventEditor: next.uiState.eventEditor, version: next.version });
+    }
+  );
+
+  server.registerTool(
+    'close_event_editor',
+    {
+      title: 'Close Event Editor Dialog',
+      description: 'Close the event dialog in the browser (unsaved form input is discarded).',
+    },
+    async () => {
+      const next = workspaceStore.updateUIState({ eventEditor: null }, 'mcp');
+      return okJson({ eventEditor: null, version: next.version });
+    }
+  );
+
+  server.registerTool(
+    'control_playback',
+    {
+      title: 'Timeline Playback',
+      description:
+        'Drive the bottom timeline bar: play/pause automatic turn advance (runs in connected browsers), step to the next/previous turn, jump to the first/last turn, or show all turns at once.',
+      inputSchema: {
+        action: z.enum(['play', 'pause', 'toggle', 'next', 'previous', 'first', 'last', 'all_turns']),
+      },
+    },
+    async ({ action }) => {
+      const mapData = workspaceStore.requireMap();
+      const maxTurn = mapData.timeline?.maxTurn ?? DEFAULT_TIMELINE_CONFIG.maxTurn;
+      const ui = workspaceStore.getSnapshot().uiState;
+      const patch: Partial<typeof ui> = {};
+      if (action === 'play') Object.assign(patch, { isPlaying: true, turnFilterEnabled: true });
+      if (action === 'pause') patch.isPlaying = false;
+      if (action === 'toggle') Object.assign(patch, { isPlaying: !ui.isPlaying, turnFilterEnabled: true });
+      if (action === 'next')
+        Object.assign(patch, { turnFilterEnabled: true, currentTurn: Math.min(maxTurn, ui.currentTurn + 1) });
+      if (action === 'previous')
+        Object.assign(patch, { turnFilterEnabled: true, currentTurn: Math.max(1, ui.currentTurn - 1) });
+      if (action === 'first') Object.assign(patch, { turnFilterEnabled: true, currentTurn: 1 });
+      if (action === 'last') Object.assign(patch, { turnFilterEnabled: true, currentTurn: maxTurn });
+      if (action === 'all_turns') Object.assign(patch, { turnFilterEnabled: false, isPlaying: false });
+      const next = workspaceStore.updateUIState(patch, 'mcp');
+      return okJson({
+        isPlaying: next.uiState.isPlaying,
+        turnFilterEnabled: next.uiState.turnFilterEnabled,
+        currentTurn: next.uiState.currentTurn,
+      });
+    }
+  );
+
+  for (const action of ['undo', 'redo'] as const) {
+    server.registerTool(
+      action,
+      {
+        title: action === 'undo' ? 'Undo Last Change' : 'Redo Change',
+        description:
+          action === 'undo'
+            ? 'Undo the most recent map change, whether made in the browser or by an agent (same history as the Undo button / Ctrl+Z). Also reverts "New map".'
+            : 'Redo the most recently undone change (same as the Redo button / Ctrl+Shift+Z).',
+      },
+      async () => {
+        let history;
+        if (workspaceStore.historyDelegate) {
+          history = await workspaceStore.historyDelegate(action);
+        } else {
+          history = (action === 'undo' ? workspaceStore.undo('mcp') : workspaceStore.redo('mcp')).history;
+        }
+        const snap = workspaceStore.getSnapshot();
+        return okJson({ history, hasMap: Boolean(snap.mapData) });
+      }
+    );
+  }
 
   // =========================================================================
   // 2. HEX GRID & SPATIAL TOOLS
@@ -700,8 +1162,16 @@ export function createHexMapMcpServer(): McpServer {
         priority: PrioritySchema.optional(),
         turnActivation: TurnActivationSchema.optional(),
         linkedEventIds: z.array(z.string()).optional(),
+        linkLabels: z.record(z.string(), z.string().max(120)).optional().describe('Decision shown on each link, keyed by follow-up event id'),
+        thread: z.string().max(60).optional().describe('Story thread (lane in Timeline › Story flow)'),
+        hiddenFromPlayers: z.boolean().optional().describe('Story-critical: only the Game Master sees it'),
         tags: z.array(z.string()).optional(),
         focusOnMap: z.boolean().optional().describe('Focus this new event in the UI'),
+        followUpOf: z
+          .string()
+          .optional()
+          .describe('Create it as a follow-up of this event (event dialog › "Create and link follow-up"): links cause → new event in the same undo step'),
+        decision: z.string().max(120).optional().describe('With followUpOf: the decision written on the new link'),
       },
     },
     async (args) => {
@@ -716,6 +1186,9 @@ export function createHexMapMcpServer(): McpServer {
         priority: args.priority ?? 'normal',
         turnActivation: normalizeTurnActivation(args.turnActivation),
         linkedEventIds: args.linkedEventIds ?? [],
+        ...(args.linkLabels ? { linkLabels: args.linkLabels } : {}),
+        ...(args.thread?.trim() ? { thread: args.thread.trim() } : {}),
+        ...(args.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
         tags: args.tags,
       };
 
@@ -730,10 +1203,8 @@ export function createHexMapMcpServer(): McpServer {
               throw new Error(`Linked event "${targetId}" does not exist.`);
             }
           }
-          return {
-            ...current,
-            annotations: [...current.annotations, newEvent],
-          };
+          const next = { ...current, annotations: [...current.annotations, newEvent] };
+          return args.followUpOf ? linkFollowUp(next, args.followUpOf, id, args.decision) : next;
         },
         'mcp',
         args.focusOnMap
@@ -760,6 +1231,9 @@ export function createHexMapMcpServer(): McpServer {
         priority: PrioritySchema.optional(),
         turnActivation: TurnActivationSchema.optional(),
         linkedEventIds: z.array(z.string()).optional(),
+        linkLabels: z.record(z.string(), z.string().max(120)).optional().describe('Decision shown on each link, keyed by follow-up event id (replaces all labels)'),
+        thread: z.string().max(60).optional().describe('Story thread; empty string removes it'),
+        hiddenFromPlayers: z.boolean().optional().describe('Story-critical: only the Game Master sees it'),
         tags: z.array(z.string()).optional(),
       },
     },
@@ -794,6 +1268,10 @@ export function createHexMapMcpServer(): McpServer {
             ? normalizeTurnActivation(args.turnActivation)
             : existing.turnActivation,
           linkedEventIds: args.linkedEventIds ?? existing.linkedEventIds,
+          linkLabels: args.linkLabels ?? existing.linkLabels,
+          thread: args.thread !== undefined ? args.thread.trim() || undefined : existing.thread,
+          hiddenFromPlayers:
+            args.hiddenFromPlayers !== undefined ? args.hiddenFromPlayers || undefined : existing.hiddenFromPlayers,
           tags: args.tags ?? existing.tags,
         };
 
@@ -844,9 +1322,14 @@ export function createHexMapMcpServer(): McpServer {
         sourceEventId: z.string(),
         targetEventIds: z.array(z.string()).min(1),
         mode: z.enum(['add', 'remove', 'replace']).optional().describe('Default: add'),
+        decision: z
+          .string()
+          .max(120)
+          .optional()
+          .describe('Decision / condition shown on these links in the Story flow, e.g. "If the party spares the scouts"'),
       },
     },
-    async ({ sourceEventId, targetEventIds, mode = 'add' }) => {
+    async ({ sourceEventId, targetEventIds, mode = 'add', decision }) => {
       let resultLinks: string[] = [];
       const snap = workspaceStore.mutateMap((current) => {
         const validIds = new Set(current.annotations.map((a) => a.id));
@@ -871,7 +1354,19 @@ export function createHexMapMcpServer(): McpServer {
             } else {
               resultLinks = Array.from(new Set([...prev, ...targetEventIds]));
             }
-            return { ...ann, linkedEventIds: resultLinks };
+            const labels = { ...(ann.linkLabels ?? {}) };
+            for (const id of Object.keys(labels)) if (!resultLinks.includes(id)) delete labels[id];
+            if (decision !== undefined && mode !== 'remove') {
+              for (const id of targetEventIds) {
+                if (decision.trim()) labels[id] = decision.trim();
+                else delete labels[id];
+              }
+            }
+            return {
+              ...ann,
+              linkedEventIds: resultLinks,
+              linkLabels: Object.keys(labels).length ? labels : undefined,
+            };
           }),
         };
       });
@@ -890,10 +1385,12 @@ export function createHexMapMcpServer(): McpServer {
         status: StatusSchema.optional(),
         priority: PrioritySchema.optional(),
         shiftTurns: z.number().int().min(-100).max(100).optional(),
+        hiddenFromPlayers: z.boolean().optional().describe('Hide from / show to players'),
+        thread: z.string().max(60).optional().describe('Move to this story thread ("" removes it)'),
         delete: z.boolean().optional(),
       },
     },
-    async ({ eventIds, status, priority, shiftTurns, delete: shouldDelete }) => {
+    async ({ eventIds, status, priority, shiftTurns, hiddenFromPlayers, thread, delete: shouldDelete }) => {
       const idSet = new Set(eventIds);
       let affectedCount = 0;
 
@@ -924,6 +1421,9 @@ export function createHexMapMcpServer(): McpServer {
               ...ann,
               status: status ?? ann.status,
               priority: priority ?? ann.priority,
+              hiddenFromPlayers:
+                hiddenFromPlayers !== undefined ? hiddenFromPlayers || undefined : ann.hiddenFromPlayers,
+              thread: thread !== undefined ? thread.trim() || undefined : ann.thread,
               turnActivation:
                 shiftTurns !== undefined && shiftTurns !== 0
                   ? shiftTurnActivation(ann.turnActivation, shiftTurns)
@@ -1041,6 +1541,50 @@ export function createHexMapMcpServer(): McpServer {
   );
 
   server.registerTool(
+    'update_milestone',
+    {
+      title: 'Update Timeline Phase',
+      description: 'Rename, recolor, re-span or annotate an existing timeline phase (milestone).',
+      inputSchema: {
+        milestoneId: z.string(),
+        title: z.string().min(1).max(120).optional(),
+        startTurn: z.number().int().min(1).optional(),
+        endTurn: z.number().int().min(1).nullable().optional().describe('null makes it a single-turn phase'),
+        color: z.string().optional(),
+        notes: z.string().max(1000).optional(),
+      },
+    },
+    async ({ milestoneId, title, startTurn, endTurn, color, notes }) => {
+      let updated: TimelineMilestone | undefined;
+      const snap = workspaceStore.mutateMap((current) => {
+        const prev = current.timeline ?? DEFAULT_TIMELINE_CONFIG;
+        const existing = prev.milestones.find((m) => m.id === milestoneId);
+        if (!existing) throw new Error(`Milestone "${milestoneId}" not found.`);
+        const nextStart = startTurn ?? existing.startTurn;
+        const rawEnd = endTurn === null ? undefined : endTurn ?? existing.endTurn;
+        updated = {
+          ...existing,
+          title: title?.trim() || existing.title,
+          startTurn: nextStart,
+          endTurn: rawEnd !== undefined ? Math.max(nextStart, rawEnd) : undefined,
+          color: color ?? existing.color,
+          notes: notes ?? existing.notes,
+        };
+        return {
+          ...current,
+          timeline: {
+            ...prev,
+            milestones: prev.milestones
+              .map((m) => (m.id === milestoneId ? updated! : m))
+              .sort((a, b) => a.startTurn - b.startTurn),
+          },
+        };
+      });
+      return okJson({ updated, version: snap.version });
+    }
+  );
+
+  server.registerTool(
     'delete_milestone',
     {
       title: 'Delete Timeline Milestone',
@@ -1123,15 +1667,17 @@ export function createHexMapMcpServer(): McpServer {
         name: z.string().min(1).max(120),
         color: z.string().optional(),
         hexIds: z.array(z.string()).min(1),
+        hiddenFromPlayers: z.boolean().optional().describe('Only the Game Master sees this region'),
       },
     },
-    async ({ name, color, hexIds }) => {
+    async ({ name, color, hexIds, hiddenFromPlayers }) => {
       const uniqueHexes = Array.from(new Set(hexIds));
       const newRegion: Region = {
         id: `reg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         name: name.trim(),
         color: color || REGION_COLOR_PALETTE[0],
         hexIds: uniqueHexes,
+        ...(hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
       };
 
       const snap = workspaceStore.mutateMap((current) => {
@@ -1163,9 +1709,10 @@ export function createHexMapMcpServer(): McpServer {
         hexIds: z.array(z.string()).optional(),
         addHexIds: z.array(z.string()).optional(),
         removeHexIds: z.array(z.string()).optional(),
+        hiddenFromPlayers: z.boolean().optional().describe('Only the Game Master sees this region'),
       },
     },
-    async ({ regionId, name, color, hexIds, addHexIds, removeHexIds }) => {
+    async ({ regionId, name, color, hexIds, addHexIds, removeHexIds, hiddenFromPlayers }) => {
       let updatedRegion: Region | null = null;
       const snap = workspaceStore.mutateMap((current) => {
         const idx = current.regions.findIndex((r) => r.id === regionId);
@@ -1190,6 +1737,8 @@ export function createHexMapMcpServer(): McpServer {
           name: name?.trim() || existing.name,
           color: color ?? existing.color,
           hexIds: Array.from(nextSet),
+          hiddenFromPlayers:
+            hiddenFromPlayers !== undefined ? hiddenFromPlayers || undefined : existing.hiddenFromPlayers,
         };
         const nextRegions = [...current.regions];
         nextRegions[idx] = updatedRegion;
@@ -1253,6 +1802,9 @@ export function createHexMapMcpServer(): McpServer {
           color: c.color,
           voiceName: c.voiceName ?? 'Kore',
           voiceStyle: c.voiceStyle,
+          stats: c.stats,
+          inventory: getInventoryDetails(mapData, c).map(({ item, quantity }) => ({ itemId: item.id, name: item.name, quantity })),
+          galleryCount: c.gallery?.length ?? 0,
           hasDefaultGif: Boolean(c.defaultGifUrl),
           ...(includeGifUrls ? { defaultGifUrl: c.defaultGifUrl } : {}),
         })),
@@ -1274,6 +1826,9 @@ export function createHexMapMcpServer(): McpServer {
         defaultGifUrl: OptionalMediaUrlSchema.optional(),
         voiceName: VoiceNameSchema.optional(),
         voiceStyle: z.string().max(200).optional(),
+        stats: CharacterStatsSchema.optional().describe('Character sheet stats (level, health, strength, dexterity, cunning, baseDie)'),
+        gallery: z.array(MediaUrlSchema).max(24).optional().describe('Extra reference images'),
+        inventory: z.array(InventoryEntrySchema).max(200).optional().describe('Items carried (Compendium item ids)'),
       },
     },
     async (args) => {
@@ -1286,11 +1841,14 @@ export function createHexMapMcpServer(): McpServer {
         defaultGifUrl: args.defaultGifUrl?.trim() || undefined,
         voiceName: args.voiceName ?? 'Kore',
         voiceStyle: args.voiceStyle?.trim() || undefined,
+        stats: args.stats ? normalizeStats(args.stats) : undefined,
+        gallery: args.gallery ?? [],
+        inventory: [],
       };
-      const snap = workspaceStore.mutateMap((current) => ({
-        ...current,
-        characters: [...(current.characters || []), newChar],
-      }));
+      const snap = workspaceStore.mutateMap((current) => {
+        const next = { ...current, characters: [...(current.characters || []), newChar] };
+        return args.inventory ? setInventory(next, newChar.id, args.inventory) : next;
+      });
       return okJson({ created: { ...newChar, defaultGifUrl: undefined, hasDefaultGif: Boolean(newChar.defaultGifUrl) }, version: snap.version });
     }
   );
@@ -1309,6 +1867,13 @@ export function createHexMapMcpServer(): McpServer {
         defaultGifUrl: OptionalMediaUrlSchema.optional(),
         voiceName: VoiceNameSchema.optional(),
         voiceStyle: z.string().max(200).optional(),
+        stats: CharacterStatsSchema.nullable().optional().describe('Replace the stats; null removes the character sheet'),
+        gallery: z.array(MediaUrlSchema).max(24).optional().describe('Replace the gallery'),
+        inventory: z
+          .array(InventoryEntrySchema)
+          .max(200)
+          .optional()
+          .describe('Replace the whole inventory (use change_inventory to add or take single items)'),
       },
     },
     async (args) => {
@@ -1338,11 +1903,15 @@ export function createHexMapMcpServer(): McpServer {
             args.voiceStyle !== undefined
               ? args.voiceStyle.trim() || undefined
               : existing.voiceStyle,
+          stats: args.stats === null ? undefined : args.stats ? normalizeStats(args.stats) : existing.stats,
+          gallery: args.gallery ?? existing.gallery,
         };
-        holder.updated = nextChar;
         const nextChars = [...list];
         nextChars[idx] = nextChar;
-        return { ...current, characters: nextChars };
+        const next = { ...current, characters: nextChars };
+        const withInventory = args.inventory ? setInventory(next, nextChar.id, args.inventory) : next;
+        holder.updated = withInventory.characters!.find((c) => c.id === nextChar.id);
+        return withInventory;
       });
       const updated = holder.updated!;
       return okJson({
@@ -1461,7 +2030,7 @@ export function createHexMapMcpServer(): McpServer {
         audioTrackName: z.string().max(120).optional(),
         fullScriptText: z.string().max(20000).optional(),
         lines: z.array(DialogueLineInputSchema).optional(),
-        focusOnMap: z.boolean().optional().describe('Open this dialogue in the UI Studio/Player'),
+        focusOnMap: z.boolean().optional().describe('Open this dialogue in the Story workspace (Play mode)'),
       },
     },
     async (args) => {
@@ -1538,7 +2107,8 @@ export function createHexMapMcpServer(): McpServer {
       if (args.focusOnMap && targetHexId) {
         workspaceStore.updateUIState(
           {
-            view: View.Editor,
+            view: View.Story,
+            storyMode: 'player',
             focusedHexId: targetHexId,
             focusedEventId: args.eventId,
             focusedDialogueEventId: args.eventId,
@@ -1831,18 +2401,25 @@ export function createHexMapMcpServer(): McpServer {
   server.registerTool(
     'focus_dialogue',
     {
-      title: 'Focus Dialogue in Studio / Cutscene Player',
+      title: 'Focus Story Beat / Line',
       description:
-        'Open the live Dialogue Studio cutscene player in the browser UI focused on a specific event and optional line index, or pass eventId: null to close it.',
+        'Open the Story workspace (Play mode) on an event dialogue and optional line index, optionally starting auto-play; pass eventId: null to stop and return to the Map.',
       inputSchema: {
         eventId: z.string().nullable(),
         lineIndex: z.number().int().min(0).nullable().optional(),
+        mode: StoryModeSchema.optional().describe('Story mode to open (default player)'),
+        autoPlay: z.boolean().optional().describe('Start/stop automatic line-by-line playback'),
       },
     },
-    async ({ eventId, lineIndex = 0 }) => {
+    async ({ eventId, lineIndex = 0, mode = 'player', autoPlay }) => {
       if (eventId === null) {
         const next = workspaceStore.updateUIState(
-          { focusedDialogueEventId: null, activeDialogueLineIndex: null },
+          {
+            view: View.Editor,
+            focusedDialogueEventId: null,
+            activeDialogueLineIndex: null,
+            storyAutoPlay: false,
+          },
           'mcp'
         );
         return okJson({ uiState: next.uiState, version: next.version });
@@ -1853,11 +2430,13 @@ export function createHexMapMcpServer(): McpServer {
 
       const next = workspaceStore.updateUIState(
         {
-          view: View.Editor,
+          view: View.Story,
+          storyMode: mode,
           focusedHexId: ann.hexId,
           focusedEventId: ann.id,
           focusedDialogueEventId: ann.id,
           activeDialogueLineIndex: lineIndex ?? 0,
+          ...(autoPlay !== undefined ? { storyAutoPlay: autoPlay } : {}),
         },
         'mcp'
       );
@@ -2148,22 +2727,168 @@ export function createHexMapMcpServer(): McpServer {
   // 6. EXPORT TOOLS
   // =========================================================================
 
+  // =========================================================================
+  // STORY FLOW, GAME SESSION (players) & LANGUAGE
+  // =========================================================================
+
+  server.registerTool(
+    'get_story_flow',
+    {
+      title: 'Read Story Flow',
+      description:
+        'The Timeline › Story flow diagram: story threads (lanes), events by turn (nodes) and follow-up links with their decisions (edges). Merge nodes = several threads/events lead into it; branch nodes = decision points where the story diverges. Optionally returns Mermaid source.',
+      inputSchema: {
+        includeHidden: z.boolean().optional().describe('Include events hidden from players (default true)'),
+        format: z.enum(['json', 'mermaid']).optional().describe('Default json'),
+        open: z.boolean().optional().describe('Also show the Story flow tab in the browser'),
+      },
+    },
+    async ({ includeHidden = true, format = 'json', open }) => {
+      const mapData = workspaceStore.requireMap();
+      const flow = buildStoryFlow(mapData, { includeHidden });
+      if (open) workspaceStore.updateUIState({ view: View.Timeline, timelineTab: 'flow' }, 'mcp');
+      if (format === 'mermaid') return { content: [{ type: 'text' as const, text: storyFlowToMermaid(flow) }] };
+      return okJson({
+        ...flow,
+        merges: flow.nodes.filter((n) => n.isMerge).map((n) => n.eventId),
+        branches: flow.nodes.filter((n) => n.isBranch).map((n) => n.eventId),
+      });
+    }
+  );
+
+  server.registerTool(
+    'get_session',
+    {
+      title: 'Read Game Session',
+      description:
+        'Room code players use to join, the join link path, and the players at the table (name, connected). Same as the "Room" button in the header.',
+      inputSchema: {},
+    },
+    async () => {
+      const info = await sessionCall('/api/session');
+      return okJson({ ...info, joinPath: `/?room=${info.roomCode}` });
+    }
+  );
+
+  server.registerTool(
+    'rotate_room_code',
+    {
+      title: 'New Room Code',
+      description:
+        'Generate a new room code. Every player currently at the table is disconnected and must join again with the new code. Not undoable.',
+      inputSchema: {},
+    },
+    async () => okJson(await sessionCall('/api/session/rotate', 'POST'))
+  );
+
+  server.registerTool(
+    'remove_player',
+    {
+      title: 'Remove Player',
+      description: 'Disconnect one player from the table (they can join again while the room code is the same).',
+      inputSchema: { playerId: z.string() },
+    },
+    async ({ playerId }) => okJson(await sessionCall(`/api/session/players/${encodeURIComponent(playerId)}`, 'DELETE'))
+  );
+
+  server.registerTool(
+    'get_player_view',
+    {
+      title: 'Preview Player View',
+      description:
+        'Exactly what players receive right now (or on another turn): the Game Master\'s turn, active phase, visible regions and the events that are active on that turn and not hidden from players. Use it to check visibility before advancing the turn.',
+      inputSchema: {
+        turn: z.number().int().min(1).optional().describe('Preview another turn (default: current turn)'),
+      },
+    },
+    async ({ turn }) => {
+      const snap = workspaceStore.getSnapshot();
+      const state = buildPlayerTableState(
+        snap.mapData,
+        { ...snap.uiState, currentTurn: turn ?? snap.uiState.currentTurn },
+        snap.version,
+        sessionStore.getRoomCode()
+      );
+      const map = state.map;
+      const hiddenCount = (snap.mapData?.annotations.length ?? 0) - (map?.annotations.length ?? 0);
+      return okJson({
+        currentTurn: state.currentTurn,
+        activePhase: state.activePhase,
+        mapName: map?.name ?? null,
+        visibleRegions: map?.regions.map((r) => ({ id: r.id, name: r.name })) ?? [],
+        visibleEvents:
+          map?.annotations.map((a) => ({ id: a.id, hexId: a.hexId, title: getAnnotationLabel(a), category: a.category })) ?? [],
+        notVisibleCount: hiddenCount,
+      });
+    }
+  );
+
+  server.registerTool(
+    'set_language',
+    {
+      title: 'Set Interface Language',
+      description: `Interface language of the Game Master's browsers: ${LOCALES.map((l) => `${l.code} (${l.label})`).join(', ')}, or "auto" to follow each browser. Players choose their own language.`,
+      inputSchema: {
+        locale: z.enum(['auto', ...LOCALES.map((l) => l.code)] as [string, ...string[]]),
+      },
+    },
+    async ({ locale }) => {
+      const next = workspaceStore.updateUIState({ locale: locale === 'auto' ? '' : locale }, 'mcp');
+      return okJson({ locale: next.uiState.locale || 'auto', available: LOCALES.map((l) => l.code) });
+    }
+  );
+
   server.registerTool(
     'export_map',
     {
       title: 'Export Map Data',
       description:
-        'Export the active hex map as full project JSON, Markdown campaign legend, CSV event schedule, or Markdown cast & linear dialogues script.',
+        'Export the active hex map like the Export workspace: full project JSON, rendered PNG image (with layer options), Markdown campaign legend, CSV event schedule, Markdown cast & dialogues script, the Story flow as a Mermaid diagram, the written story (chapters) as Markdown, or the Compendium (items, character sheets, rules) as Markdown.',
       inputSchema: {
-        format: z.enum(['json', 'markdown', 'csv', 'dialogues_markdown']),
+        format: z.enum([
+          'json',
+          'png',
+          'markdown',
+          'csv',
+          'dialogues_markdown',
+          'story_flow_mermaid',
+          'story_markdown',
+          'compendium_markdown',
+        ]),
         includeImageInJson: z
           .boolean()
           .optional()
           .describe('Include the base64/SVG image string when format is json (default true)'),
+        png: z
+          .object({
+            includeGrid: z.boolean().optional(),
+            includeCoordinates: z.boolean().optional(),
+            includeRegions: z.boolean().optional(),
+            includeRegionFills: z.boolean().optional(),
+            includeEvents: z.boolean().optional(),
+            includeEventLinks: z.boolean().optional(),
+            includeStoryPath: z.boolean().optional(),
+            turn: z.number().int().min(1).nullable().optional().describe('Only events active on this turn'),
+            width: z.number().int().min(200).max(4096).optional().describe('Output width in px'),
+          })
+          .optional()
+          .describe('PNG render layers (Export > PNG render layers)'),
       },
     },
-    async ({ format, includeImageInJson = true }) => {
+    async ({ format, includeImageInJson = true, png }) => {
       const mapData = workspaceStore.requireMap();
+      if (format === 'png') {
+        const buffer = renderMapPng(mapData, png ?? {});
+        return {
+          content: [
+            { type: 'image' as const, data: buffer.toString('base64'), mimeType: 'image/png' },
+            {
+              type: 'text' as const,
+              text: `Rendered ${mapData.name ?? 'map'} as PNG (${buffer.length} bytes).`,
+            },
+          ],
+        };
+      }
       if (format === 'markdown') {
         return {
           content: [{ type: 'text' as const, text: generateMarkdownLegend(mapData) }],
@@ -2174,6 +2899,17 @@ export function createHexMapMcpServer(): McpServer {
           content: [{ type: 'text' as const, text: generateDialoguesMarkdown(mapData) }],
         };
       }
+      if (format === 'story_flow_mermaid') {
+        return {
+          content: [{ type: 'text' as const, text: storyFlowToMermaid(buildStoryFlow(mapData)) }],
+        };
+      }
+      if (format === 'story_markdown') {
+        return { content: [{ type: 'text' as const, text: generateStoryMarkdown(mapData) }] };
+      }
+      if (format === 'compendium_markdown') {
+        return { content: [{ type: 'text' as const, text: generateCompendiumMarkdown(mapData) }] };
+      }
       if (format === 'csv') {
         return {
           content: [{ type: 'text' as const, text: generateCsvSchedule(mapData) }],
@@ -2183,6 +2919,8 @@ export function createHexMapMcpServer(): McpServer {
       return okJson(payload);
     }
   );
+
+  registerCompendiumAndChapterTools(server, okJson);
 
   // =========================================================================
   // 7. MCP RESOURCES & PROMPTS
