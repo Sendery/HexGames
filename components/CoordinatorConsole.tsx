@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { StoryFlow } from './StoryFlow';
 import {
   Annotation,
   AnnotationCategory,
@@ -10,6 +11,9 @@ import {
   TimelineMilestone,
   TurnActivation,
   TurnActivationType,
+  TimelineTab,
+  TimelineFilters,
+  TimelineGroupBy,
 } from '../types';
 import {
   ANNOTATION_CATEGORY_STYLES,
@@ -32,16 +36,18 @@ import {
   CheckCircleIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  CloseIcon,
   DeleteIcon,
   EditIcon,
   FlagIcon,
   GitBranchIcon,
+  WorkflowIcon,
   MessageSquareIcon,
   SearchIcon,
   SlidersIcon,
   TableIcon,
 } from './icons';
+import { t } from '../i18n';
+
 
 interface CoordinatorConsoleProps {
   mapData: MapData;
@@ -54,14 +60,21 @@ interface CoordinatorConsoleProps {
   onDeleteAnnotation: (annotationId: string) => void;
   onUpdateTimeline: (timeline: TimelineConfig) => void;
   onEditEvent: (annotation: Annotation) => void;
+  /** Open the event dialog over the Timeline (used by the Story flow). */
+  onEditEventInPlace?: (annotation: Annotation) => void;
   onOpenDialogue?: (annotation: Annotation) => void;
   onEditRegion: (region: Region) => void;
   onDeleteRegion: (regionId: string) => void;
+  /** Return to the Map workspace (after locating or editing something there). */
   onClose: () => void;
+  activeTab: ConsoleTab;
+  onTabChange: (tab: ConsoleTab) => void;
+  filters: TimelineFilters;
+  onFiltersChange: (patch: Partial<TimelineFilters>) => void;
 }
 
-type ConsoleTab = 'matrix' | 'manage' | 'milestones' | 'alerts';
-type GroupByMode = 'none' | 'category' | 'status' | 'region';
+type ConsoleTab = TimelineTab;
+type GroupByMode = TimelineGroupBy;
 
 const shiftTurnActivation = (ta: TurnActivation, delta: number): TurnActivation => {
   if (ta.type === TurnActivationType.Permanent) return ta;
@@ -83,21 +96,27 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
   onDeleteAnnotation,
   onUpdateTimeline,
   onEditEvent,
+  onEditEventInPlace,
   onOpenDialogue,
   onEditRegion,
   onDeleteRegion,
   onClose,
+  activeTab,
+  onTabChange: setActiveTab,
+  filters,
+  onFiltersChange,
 }) => {
   const timeline = mapData.timeline ?? DEFAULT_TIMELINE_CONFIG;
-  const turnLabel = timeline.turnLabel || 'Turn';
+  const turnLabel = t(timeline.turnLabel || 'Turn');
   const maxTurn = Math.max(1, timeline.maxTurn || 12);
 
-  const [activeTab, setActiveTab] = useState<ConsoleTab>('matrix');
-  const [groupBy, setGroupBy] = useState<GroupByMode>('none');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<EventStatus | 'all'>('all');
-  const [priorityFilter, setPriorityFilter] = useState<EventPriority | 'all'>('all');
-  const [categoryFilter, setCategoryFilter] = useState<AnnotationCategory | 'all'>('all');
+  const { groupBy, search: searchQuery, status: statusFilter, priority: priorityFilter, category: categoryFilter } =
+    filters;
+  const setGroupBy = (groupBy: GroupByMode) => onFiltersChange({ groupBy });
+  const setSearchQuery = (search: string) => onFiltersChange({ search });
+  const setStatusFilter = (status: EventStatus | 'all') => onFiltersChange({ status });
+  const setPriorityFilter = (priority: EventPriority | 'all') => onFiltersChange({ priority });
+  const setCategoryFilter = (category: AnnotationCategory | 'all') => onFiltersChange({ category });
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   // Quick-add event form inside Management tab
@@ -156,7 +175,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
 
   const groupedEvents = useMemo(() => {
     if (groupBy === 'none') {
-      return [{ groupTitle: `All Events (${filteredEvents.length})`, items: filteredEvents }];
+      return [{ groupTitle: t('All events ({n})', { n: filteredEvents.length }), items: filteredEvents }];
     }
     const groups = new Map<string, Annotation[]>();
     for (const ann of filteredEvents) {
@@ -164,10 +183,10 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
       if (groupBy === 'category') {
         keys = [ann.category];
       } else if (groupBy === 'status') {
-        keys = [EVENT_STATUS_META[ann.status ?? 'scheduled'].label];
+        keys = [t(EVENT_STATUS_META[ann.status ?? 'scheduled'].label)];
       } else if (groupBy === 'region') {
         const regs = regionByHex.get(ann.hexId) ?? [];
-        keys = regs.length > 0 ? regs.map((r) => r.name) : ['Unassigned Territory'];
+        keys = regs.length > 0 ? regs.map((r) => r.name) : [t('Unassigned Territory')];
       }
       for (const key of keys) {
         const arr = groups.get(key) ?? [];
@@ -294,35 +313,33 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
   ).length;
 
   return (
-    <div
-      className="fixed inset-0 bg-black/75 backdrop-blur-xs z-40 flex items-center justify-center p-3 md:p-6"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="w-full max-w-[1360px] h-[88vh] bg-slate-900 border border-slate-800 rounded-xl shadow-2xl flex flex-col overflow-hidden">
+    <div className="w-full max-w-[1440px] mx-auto px-4 pb-4">
+      <div className="w-full h-[calc(100vh-5.5rem)] min-h-[560px] bg-slate-900 border border-slate-800 rounded-xl flex flex-col overflow-hidden">
         {/* Console Header */}
         <div className="px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
             <h2 className="text-lg font-bold text-white whitespace-nowrap">
-              Event Coordination &amp; Timeline
-            </h2>
+              {t('Timeline')}</h2>
             <span className="text-xs text-slate-400 font-mono tabular-nums hidden sm:inline">
-              {mapData.annotations.length} total · {activeCountNow} active on {turnLabel}{' '}
-              {currentTurn} · {triggeringCountNow} triggering
-            </span>
+              {t('{total} total · {active} active on {turn} · {triggering} triggering', {
+                total: mapData.annotations.length,
+                active: activeCountNow,
+                turn: `${turnLabel} ${currentTurn}`,
+                triggering: triggeringCountNow,
+              })}</span>
           </div>
 
           <div className="flex items-center gap-3">
             {/* Segmented Tab Switcher */}
             <div className="flex items-center gap-1 p-1 bg-slate-950 border border-slate-800 rounded-lg">
               {[
-                { id: 'matrix' as ConsoleTab, label: 'Timeline Matrix', icon: <TableIcon /> },
-                { id: 'manage' as ConsoleTab, label: 'Event Manager', icon: <SlidersIcon /> },
-                { id: 'milestones' as ConsoleTab, label: 'Phases & Horizon', icon: <FlagIcon /> },
+                { id: 'matrix' as ConsoleTab, label: t('Schedule'), icon: <TableIcon /> },
+                { id: 'flow' as ConsoleTab, label: t('Story flow'), icon: <WorkflowIcon /> },
+                { id: 'manage' as ConsoleTab, label: t('Events'), icon: <SlidersIcon /> },
+                { id: 'milestones' as ConsoleTab, label: t('Phases'), icon: <FlagIcon /> },
                 {
                   id: 'alerts' as ConsoleTab,
-                  label: alerts.length > 0 ? `Alerts (${alerts.length})` : 'Alerts & Regions',
+                  label: alerts.length > 0 ? t('Alerts ({n})', { n: alerts.length }) : t('Alerts'),
                   icon: <AlertTriangleIcon />,
                 },
               ].map((tab) => (
@@ -342,14 +359,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close Coordinator"
-              className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
-            >
-              <CloseIcon />
-            </button>
+
           </div>
         </div>
 
@@ -358,12 +368,12 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
           <div className="px-5 py-2.5 border-b border-slate-800 bg-slate-950/40 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 flex-grow">
               <div className="relative w-56">
-                <SearchIcon className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <SearchIcon className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Filter events or hex..."
+                  placeholder={t('Filter events or hex...')}
                   className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
                 />
               </div>
@@ -371,13 +381,13 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as EventStatus | 'all')}
-                aria-label="Filter by status"
+                aria-label={t('Filter by status')}
                 className="px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-200"
               >
-                <option value="all">All Statuses</option>
+                <option value="all">{t('All Statuses')}</option>
                 {(Object.keys(EVENT_STATUS_META) as EventStatus[]).map((st) => (
                   <option key={st} value={st}>
-                    {EVENT_STATUS_META[st].label}
+                    {t(EVENT_STATUS_META[st].label)}
                   </option>
                 ))}
               </select>
@@ -385,13 +395,13 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
               <select
                 value={priorityFilter}
                 onChange={(e) => setPriorityFilter(e.target.value as EventPriority | 'all')}
-                aria-label="Filter by priority"
+                aria-label={t('Filter by priority')}
                 className="px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-200"
               >
-                <option value="all">All Priorities</option>
+                <option value="all">{t('All Priorities')}</option>
                 {(Object.keys(EVENT_PRIORITY_META) as EventPriority[]).map((pr) => (
                   <option key={pr} value={pr}>
-                    {EVENT_PRIORITY_META[pr].label}
+                    {t(EVENT_PRIORITY_META[pr].label)}
                   </option>
                 ))}
               </select>
@@ -399,13 +409,13 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
               <select
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value as AnnotationCategory | 'all')}
-                aria-label="Filter by category"
+                aria-label={t('Filter by category')}
                 className="px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-200"
               >
-                <option value="all">All Categories</option>
+                <option value="all">{t('All Categories')}</option>
                 {Object.values(AnnotationCategory).map((cat) => (
                   <option key={cat} value={cat}>
-                    {cat}
+                    {t(cat)}
                   </option>
                 ))}
               </select>
@@ -413,16 +423,16 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
 
             {activeTab === 'matrix' && (
               <div className="flex items-center gap-2 text-xs">
-                <span className="text-slate-400">Group by:</span>
+                <span className="text-slate-400">{t('Group by:')}</span>
                 <select
                   value={groupBy}
                   onChange={(e) => setGroupBy(e.target.value as GroupByMode)}
                   className="px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-200"
                 >
-                  <option value="none">Chronological</option>
-                  <option value="region">Region</option>
-                  <option value="category">Category</option>
-                  <option value="status">Status</option>
+                  <option value="none">{t('Chronological')}</option>
+                  <option value="region">{t('Region')}</option>
+                  <option value="category">{t('Category')}</option>
+                  <option value="status">{t('Status')}</option>
                 </select>
               </div>
             )}
@@ -437,11 +447,9 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
               {filteredEvents.length === 0 ? (
                 <div className="text-center py-16 space-y-2">
                   <p className="text-base font-semibold text-slate-200">
-                    No events match your current filters
-                  </p>
+                    {t('No events match your current filters')}</p>
                   <p className="text-xs text-slate-400">
-                    Switch to Event Manager to create a scheduled event, or click any hex on the map.
-                  </p>
+                    {t('Switch to Event Manager to create a scheduled event, or click any hex on the map.')}</p>
                 </div>
               ) : (
                 <div className="overflow-x-auto border border-slate-800 rounded-lg bg-slate-950/50">
@@ -450,9 +458,8 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                       {/* Milestone Row if present */}
                       {timeline.milestones.length > 0 && (
                         <tr className="border-b border-slate-800/80 bg-slate-900/80">
-                          <th className="sticky left-0 z-10 bg-slate-900 px-3 py-1.5 text-left text-[11px] font-medium text-slate-400 min-w-[270px] border-r border-slate-800">
-                            Phases
-                          </th>
+                          <th className="sticky left-0 z-10 bg-slate-900 px-3 py-1.5 text-left text-xs font-medium text-slate-400 min-w-[270px] border-r border-slate-800">
+                            {t('Phases')}</th>
                           {turns.map((t) => {
                             const ms = timeline.milestones.find(
                               (m) => t >= m.startTurn && t <= (m.endTurn ?? m.startTurn)
@@ -476,16 +483,14 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                             );
                           })}
                           <th className="px-3 py-1.5 text-right text-slate-400 min-w-[120px]">
-                            Actions
-                          </th>
+                            {t('Actions')}</th>
                         </tr>
                       )}
 
                       {/* Turn Number Header */}
                       <tr className="border-b border-slate-800 bg-slate-900/60">
                         <th className="sticky left-0 z-10 bg-slate-900 px-3 py-2.5 text-left font-semibold text-slate-200 min-w-[270px] border-r border-slate-800">
-                          Event · Hex
-                        </th>
+                          {t('Event · Hex')}</th>
                         {turns.map((t) => (
                           <th key={t} className="p-0 min-w-[34px] border-r border-slate-800/40">
                             <button
@@ -502,8 +507,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                           </th>
                         ))}
                         <th className="px-3 py-2.5 text-right font-semibold text-slate-300 min-w-[120px]">
-                          Coordinate
-                        </th>
+                          {t('Coordinate')}</th>
                       </tr>
                     </thead>
 
@@ -602,7 +606,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                                               ),
                                             })
                                           }
-                                          title={`Shift -1 ${turnLabel}`}
+                                          title={t('Shift -1 {label}', { label: turnLabel })}
                                           className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded"
                                         >
                                           <ChevronLeftIcon className="w-3.5 h-3.5" />
@@ -618,7 +622,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                                               ),
                                             })
                                           }
-                                          title={`Shift +1 ${turnLabel}`}
+                                          title={t('Shift +1 {label}', { label: turnLabel })}
                                           className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded"
                                         >
                                           <ChevronRightIcon className="w-3.5 h-3.5" />
@@ -629,7 +633,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => onOpenDialogue(ann)}
-                                        title="Open dialogue & audio"
+                                        title={t('Open dialogue & audio')}
                                         className={`p-1 rounded hover:bg-slate-800 ${
                                           ann.dialogue
                                             ? 'text-violet-400 hover:text-violet-300'
@@ -642,7 +646,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => onEditEvent(ann)}
-                                      title="Edit event"
+                                      title={t('Edit event')}
                                       className="p-1 text-slate-400 hover:text-sky-400 hover:bg-slate-800 rounded"
                                     >
                                       <EditIcon className="w-3.5 h-3.5" />
@@ -671,18 +675,17 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
               >
                 <div className="md:col-span-3">
                   <label className="block text-xs font-medium text-slate-400 mb-1">
-                    Quick Schedule Event
-                  </label>
+                    {t('Quick Schedule Event')}</label>
                   <input
                     type="text"
                     value={quickTitle}
                     onChange={(e) => setQuickTitle(e.target.value)}
-                    placeholder="Event title..."
+                    placeholder={t('Event title...')}
                     className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-lg text-slate-100"
                   />
                 </div>
                 <div className="md:col-span-2">
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Hex</label>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">{t('Hex')}</label>
                   <select
                     value={quickHexId}
                     onChange={(e) => setQuickHexId(e.target.value)}
@@ -696,7 +699,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                   </select>
                 </div>
                 <div className="md:col-span-2">
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Category</label>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">{t('Category')}</label>
                   <select
                     value={quickCategory}
                     onChange={(e) => setQuickCategory(e.target.value as AnnotationCategory)}
@@ -710,17 +713,17 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                   </select>
                 </div>
                 <div className="md:col-span-2">
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Timing</label>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">{t('Timing')}</label>
                   <select
                     value={quickTurnType}
                     onChange={(e) => setQuickTurnType(e.target.value as TurnActivationType)}
                     className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-lg text-slate-100"
                   >
-                    <option value={TurnActivationType.Exact}>Exact {turnLabel}</option>
-                    <option value={TurnActivationType.Start}>From {turnLabel} +</option>
-                    <option value={TurnActivationType.Range}>Range</option>
-                    <option value={TurnActivationType.Interval}>Every 2 {turnLabel}s</option>
-                    <option value={TurnActivationType.Permanent}>Permanent</option>
+                    <option value={TurnActivationType.Exact}>{t('Exact {label}', { label: turnLabel })}</option>
+                    <option value={TurnActivationType.Start}>{t('From {label} +', { label: turnLabel })}</option>
+                    <option value={TurnActivationType.Range}>{t('Range')}</option>
+                    <option value={TurnActivationType.Interval}>{t('Every 2 {label}s', { label: turnLabel })}</option>
+                    <option value={TurnActivationType.Permanent}>{t('Permanent')}</option>
                   </select>
                 </div>
                 <div className="md:col-span-2 flex gap-1.5">
@@ -730,7 +733,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                       min={1}
                       value={quickStartTurn}
                       onChange={(e) => setQuickStartTurn(Math.max(1, Number(e.target.value) || 1))}
-                      title={`Start ${turnLabel}`}
+                      title={t('Start {label}', { label: turnLabel })}
                       className="w-full px-2 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded-lg text-slate-100"
                     />
                   )}
@@ -740,19 +743,19 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                       min={quickStartTurn}
                       value={quickEndTurn}
                       onChange={(e) => setQuickEndTurn(Math.max(1, Number(e.target.value) || 1))}
-                      title={`End ${turnLabel}`}
+                      title={t('End {label}', { label: turnLabel })}
                       className="w-full px-2 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded-lg text-slate-100"
                     />
                   )}
                   <select
                     value={quickPriority}
                     onChange={(e) => setQuickPriority(e.target.value as EventPriority)}
-                    aria-label="Priority"
+                    aria-label={t('Priority')}
                     className="w-full px-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-lg text-slate-100"
                   >
                     {(Object.keys(EVENT_PRIORITY_META) as EventPriority[]).map((p) => (
                       <option key={p} value={p}>
-                        {EVENT_PRIORITY_META[p].label}
+                        {t(EVENT_PRIORITY_META[p].label)}
                       </option>
                     ))}
                   </select>
@@ -762,8 +765,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                     type="submit"
                     className="w-full py-1.5 px-3 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg transition-colors flex items-center justify-center gap-1"
                   >
-                    <AddIcon /> Add
-                  </button>
+                    <AddIcon /> {t('Add')}</button>
                 </div>
               </form>
 
@@ -771,44 +773,40 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
               {selectedIds.size > 0 && (
                 <div className="px-4 py-2.5 bg-sky-950/50 border border-sky-800/80 rounded-lg flex flex-wrap items-center justify-between gap-3 text-xs">
                   <span className="font-semibold text-sky-200 tabular-nums">
-                    {selectedIds.size} selected
-                  </span>
+                    {selectedIds.size} {t('selected')}</span>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => handleBatchStatus('active')}
                       className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-emerald-300 rounded-md"
                     >
-                      Mark Active
-                    </button>
+                      {t('Mark Active')}</button>
                     <button
                       type="button"
                       onClick={() => handleBatchStatus('resolved')}
                       className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-md"
                     >
-                      Mark Resolved
-                    </button>
+                      {t('Mark Resolved')}</button>
                     <button
                       type="button"
                       onClick={() => handleBatchShift(-1)}
                       className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-md"
                     >
-                      Shift -1 {turnLabel}
+                      {t('Shift -1 {label}', { label: turnLabel })}
                     </button>
                     <button
                       type="button"
                       onClick={() => handleBatchShift(1)}
                       className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-md"
                     >
-                      Shift +1 {turnLabel}
+                      {t('Shift +1 {label}', { label: turnLabel })}
                     </button>
                     <button
                       type="button"
                       onClick={handleBatchDelete}
                       className="px-2.5 py-1 bg-rose-900/70 hover:bg-rose-800 text-rose-100 rounded-md"
                     >
-                      Delete Selected
-                    </button>
+                      {t('Delete Selected')}</button>
                   </div>
                 </div>
               )}
@@ -828,13 +826,13 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                           className="accent-sky-500"
                         />
                       </th>
-                      <th className="p-2.5 text-left">Event</th>
-                      <th className="p-2.5 text-left">Hex</th>
-                      <th className="p-2.5 text-left">Schedule</th>
-                      <th className="p-2.5 text-left">Status</th>
-                      <th className="p-2.5 text-left">Priority</th>
-                      <th className="p-2.5 text-left">Links</th>
-                      <th className="p-2.5 text-right">Actions</th>
+                      <th className="p-2.5 text-left">{t('Event')}</th>
+                      <th className="p-2.5 text-left">{t('Hex')}</th>
+                      <th className="p-2.5 text-left">{t('Schedule')}</th>
+                      <th className="p-2.5 text-left">{t('Status')}</th>
+                      <th className="p-2.5 text-left">{t('Priority')}</th>
+                      <th className="p-2.5 text-left">{t('Links')}</th>
+                      <th className="p-2.5 text-right">{t('Actions')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -900,14 +898,14 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                             >
                               {(Object.keys(EVENT_STATUS_META) as EventStatus[]).map((s) => (
                                 <option key={s} value={s}>
-                                  {EVENT_STATUS_META[s].label}
+                                  {t(EVENT_STATUS_META[s].label)}
                                 </option>
                               ))}
                             </select>
                           </td>
                           <td className="p-2.5">
                             <span className={`font-medium ${EVENT_PRIORITY_META[pr].textColor}`}>
-                              {EVENT_PRIORITY_META[pr].label}
+                              {t(EVENT_PRIORITY_META[pr].label)}
                             </span>
                           </td>
                           <td className="p-2.5 text-slate-400 font-mono tabular-nums">
@@ -926,7 +924,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => onOpenDialogue(ann)}
-                                  title="Open event dialogue"
+                                  title={t('Open event dialogue')}
                                   className={`p-1 rounded hover:bg-slate-800 ${
                                     ann.dialogue
                                       ? 'text-violet-400 hover:text-violet-300'
@@ -966,12 +964,11 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-5 space-y-5">
                 <div className="p-4 bg-slate-950/60 border border-slate-800 rounded-xl space-y-4">
-                  <h3 className="text-sm font-semibold text-white">Timeline Settings</h3>
+                  <h3 className="text-sm font-semibold text-white">{t('Timeline Settings')}</h3>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-slate-400 mb-1">
-                        Turn Unit Name
-                      </label>
+                        {t('Turn Unit Name')}</label>
                       <select
                         value={timeline.turnLabel}
                         onChange={(e) =>
@@ -981,14 +978,14 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                       >
                         {TURN_UNIT_OPTIONS.map((unit) => (
                           <option key={unit} value={unit}>
-                            {unit}
+                            {t(unit)}
                           </option>
                         ))}
                       </select>
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-slate-400 mb-1">
-                        Horizon (Max {turnLabel}s)
+                        {t('Horizon (max {label}s)', { label: turnLabel })}
                       </label>
                       <input
                         type="number"
@@ -1007,8 +1004,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-400 mb-1">
-                      Playback Speed
-                    </label>
+                      {t('Playback Speed')}</label>
                     <select
                       value={timeline.playbackSpeedMs}
                       onChange={(e) =>
@@ -1019,9 +1015,9 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                       }
                       className="w-full px-3 py-2 text-xs bg-slate-900 border border-slate-800 rounded-lg text-slate-100"
                     >
-                      <option value={700}>Fast (0.7s / {turnLabel.toLowerCase()})</option>
-                      <option value={1400}>Normal (1.4s / {turnLabel.toLowerCase()})</option>
-                      <option value={2400}>Slow (2.4s / {turnLabel.toLowerCase()})</option>
+                      <option value={700}>{t('Fast (0.7s / {label})', { label: turnLabel.toLowerCase() })}</option>
+                      <option value={1400}>{t('Normal (1.4s / {label})', { label: turnLabel.toLowerCase() })}</option>
+                      <option value={2400}>{t('Slow (2.4s / {label})', { label: turnLabel.toLowerCase() })}</option>
                     </select>
                   </div>
                 </div>
@@ -1030,18 +1026,18 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                   onSubmit={handleAddMilestone}
                   className="p-4 bg-slate-950/60 border border-slate-800 rounded-xl space-y-3"
                 >
-                  <h3 className="text-sm font-semibold text-white">Add Phase / Milestone</h3>
+                  <h3 className="text-sm font-semibold text-white">{t('Add phase')}</h3>
                   <input
                     type="text"
                     value={milestoneTitle}
                     onChange={(e) => setMilestoneTitle(e.target.value)}
-                    placeholder="e.g., Siege Preparation, Solar Eclipse..."
+                    placeholder={t('e.g., Siege Preparation, Solar Eclipse...')}
                     className="w-full px-3 py-2 text-xs bg-slate-900 border border-slate-800 rounded-lg text-slate-100"
                   />
                   <div className="grid grid-cols-3 gap-2">
                     <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">
-                        Start {turnLabel}
+                      <label className="block text-xs text-slate-400 mb-1">
+                        {t('Start {label}', { label: turnLabel })}
                       </label>
                       <input
                         type="number"
@@ -1054,20 +1050,19 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">
-                        End (optional)
-                      </label>
+                      <label className="block text-xs text-slate-400 mb-1">
+                        {t('End (optional)')}</label>
                       <input
                         type="number"
                         min={milestoneStart}
                         value={milestoneEnd}
-                        placeholder="Single"
+                        placeholder={t('Single')}
                         onChange={(e) => setMilestoneEnd(e.target.value)}
                         className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded-lg text-slate-100"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">Color</label>
+                      <label className="block text-xs text-slate-400 mb-1">{t('Color')}</label>
                       <input
                         type="color"
                         value={milestoneColor}
@@ -1080,7 +1075,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                     type="text"
                     value={milestoneNotes}
                     onChange={(e) => setMilestoneNotes(e.target.value)}
-                    placeholder="Optional phase notes or global rules..."
+                    placeholder={t('Optional phase notes or global rules...')}
                     className="w-full px-3 py-2 text-xs bg-slate-900 border border-slate-800 rounded-lg text-slate-100"
                   />
                   <button
@@ -1088,19 +1083,17 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                     disabled={!milestoneTitle.trim()}
                     className="w-full py-2 px-4 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-500 disabled:bg-slate-700 disabled:text-slate-400 rounded-lg transition-colors"
                   >
-                    Add Milestone
-                  </button>
+                    {t('Add Milestone')}</button>
                 </form>
               </div>
 
               <div className="lg:col-span-7 space-y-3">
                 <h3 className="text-sm font-semibold text-white">
-                  Configured Phases &amp; Milestones ({timeline.milestones.length})
+                  {t('Phases ({n})', { n: timeline.milestones.length })}
                 </h3>
                 {timeline.milestones.length === 0 ? (
                   <p className="text-xs text-slate-400 py-8 text-center border border-slate-800 rounded-xl bg-slate-950/40">
-                    No phases added yet. Milestones highlight chapters and era bands directly on the timeline ruler.
-                  </p>
+                    {t('No phases added yet. Milestones highlight chapters and era bands directly on the timeline ruler.')}</p>
                 ) : (
                   <div className="space-y-2">
                     {[...timeline.milestones]
@@ -1138,7 +1131,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                           <button
                             type="button"
                             onClick={() => handleDeleteMilestone(ms.id)}
-                            aria-label={`Delete ${ms.title}`}
+                            aria-label={t('Delete {name}', { name: ms.title })}
                             className="p-1.5 text-slate-400 hover:text-rose-400 rounded-md hover:bg-slate-800"
                           >
                             <DeleteIcon />
@@ -1151,19 +1144,31 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
             </div>
           )}
 
+          {/* STORY FLOW: swimlanes by story thread, merges and decisions */}
+          {activeTab === 'flow' && (
+            <StoryFlow
+              mapData={mapData}
+              currentTurn={currentTurn}
+              turnLabel={turnLabel}
+              onOpenEvent={(eventId) => {
+                const ann = mapData.annotations.find((a) => a.id === eventId);
+                if (ann) (onEditEventInPlace ?? onEditEvent)(ann);
+              }}
+            />
+          )}
+
           {/* TAB 4: COORDINATION ALERTS & REGION SUMMARY */}
           {activeTab === 'alerts' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-6 space-y-3">
                 <h3 className="text-sm font-semibold text-white">
-                  Coordination Diagnostics ({alerts.length})
+                  {t('Coordination diagnostics ({n})', { n: alerts.length })}
                 </h3>
                 {alerts.length === 0 ? (
                   <div className="p-6 border border-slate-800 rounded-xl bg-slate-950/40 flex items-center gap-3 text-xs text-emerald-300">
                     <CheckCircleIcon className="w-5 h-5 shrink-0" />
                     <span>
-                      Timeline pacing looks balanced. No event spikes, hex stacks, or out-of-range triggers detected.
-                    </span>
+                      {t('Timeline pacing looks balanced. No event spikes, hex stacks, or out-of-range triggers detected.')}</span>
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -1178,7 +1183,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                               al.severity === 'warning' ? 'text-amber-400' : 'text-sky-400'
                             }`}
                           />
-                          <span className="text-slate-200">{al.message}</span>
+                          <span className="text-slate-200">{t(al.messageKey, { ...al.params, label: t(String(al.params.label ?? 'Turn')) })}</span>
                         </div>
                         <button
                           type="button"
@@ -1191,8 +1196,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                           }}
                           className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-sky-300 rounded-md shrink-0 whitespace-nowrap"
                         >
-                          Inspect
-                        </button>
+                          {t('Inspect')}</button>
                       </div>
                     ))}
                   </div>
@@ -1201,22 +1205,21 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
 
               <div className="lg:col-span-6 space-y-3">
                 <h3 className="text-sm font-semibold text-white">
-                  Territory &amp; Region Overview ({mapData.regions.length})
+                  {t('Regions overview ({n})', { n: mapData.regions.length })}
                 </h3>
                 {mapData.regions.length === 0 ? (
                   <p className="text-xs text-slate-400 p-6 border border-slate-800 rounded-xl bg-slate-950/40">
-                    No regions defined yet. Create regions from the Regions tab in the editor sidebar.
-                  </p>
+                    {t('No regions defined yet. Create regions from the Regions tab in the editor sidebar.')}</p>
                 ) : (
                   <div className="border border-slate-800 rounded-xl overflow-hidden">
                     <table className="w-full text-xs border-collapse">
                       <thead>
                         <tr className="bg-slate-950/80 border-b border-slate-800 text-slate-400">
-                          <th className="p-2.5 text-left">Region</th>
-                          <th className="p-2.5 text-right">Hexes</th>
-                          <th className="p-2.5 text-right">Events</th>
-                          <th className="p-2.5 text-right">Active ({turnLabel} {currentTurn})</th>
-                          <th className="p-2.5 text-right">Actions</th>
+                          <th className="p-2.5 text-left">{t('Region')}</th>
+                          <th className="p-2.5 text-right">{t('Hexes')}</th>
+                          <th className="p-2.5 text-right">{t('Events')}</th>
+                          <th className="p-2.5 text-right">{t('Active ({turn})', { turn: `${turnLabel} ${currentTurn}` })}</th>
+                          <th className="p-2.5 text-right">{t('Actions')}</th>
                         </tr>
                       </thead>
                       <tbody>

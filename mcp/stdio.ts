@@ -2,6 +2,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import http from 'node:http';
 import { createHexMapMcpServer } from './createMcpServer';
 import { WorkspaceSnapshot, workspaceStore } from '../server/workspaceStore';
+import { sessionBridge } from '../server/sessionStore';
 
 const PORT =
   process.env.NGINX_PORT && process.env.PORT === process.env.NGINX_PORT
@@ -61,6 +62,20 @@ function attachHttpBridge(): void {
 
   if (!bridgeActive) return;
 
+  // Share one undo/redo history with the browser by delegating to the HTTP server.
+  sessionBridge.baseUrl = LOCAL_BASE_URL;
+  workspaceStore.historyDelegate = async (action) => {
+    const res = await fetch(`${LOCAL_BASE_URL}/api/workspace/${action}?source=mcp`, { method: 'POST' });
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      history?: WorkspaceSnapshot['history'];
+    };
+    if (!res.ok || !body.history) throw new Error(body.error ?? `Failed to ${action}.`);
+    // Wait briefly for the SSE broadcast to land in the local store.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    return body.history;
+  };
+
   const req = http.get(`${LOCAL_BASE_URL}/api/workspace/stream`, (res) => {
     let buffer = '';
     res.setEncoding('utf8');
@@ -75,7 +90,7 @@ function attachHttpBridge(): void {
         if (!dataLine) continue;
         try {
           const snap = JSON.parse(dataLine.slice(6)) as WorkspaceSnapshot;
-          if (snap.version > lastRemoteVersion && snap.source === 'ui') {
+          if (snap.version > lastRemoteVersion && snap.source !== 'mcp') {
             lastRemoteVersion = snap.version;
             workspaceStore.replaceFromSync(snap.mapData, snap.uiState, 'system');
           }

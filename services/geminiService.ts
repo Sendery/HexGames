@@ -1,3 +1,4 @@
+import { gmFetch } from './sessionClient';
 import { CharacterVoiceName, DialogueLine, ReferenceCharacter } from '../types';
 
 export interface GeneratedMapResult {
@@ -46,7 +47,7 @@ export async function generateMapWithAI(
   aspectRatio: string = '4:3',
   style: string = 'fantasy'
 ): Promise<GeneratedMapResult> {
-  const response = await fetch('/api/gemini/generate-map', {
+  const response = await gmFetch('/api/gemini/generate-map', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ prompt, aspectRatio, style }),
@@ -81,7 +82,7 @@ export async function generateDialogueWithAI(params: {
   tone?: string;
   language?: string;
 }): Promise<{ title: string; lines: DialogueLine[]; fullScriptText: string }> {
-  const response = await fetch('/api/gemini/generate-dialogue', {
+  const response = await gmFetch('/api/gemini/generate-dialogue', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
@@ -100,7 +101,7 @@ export async function generateAnimatedGifWithAI(params: {
   frameCount?: number;
   frameDelayMs?: number;
 }): Promise<{ gifDataUrl: string; width: number; height: number; frameCount: number }> {
-  const response = await fetch('/api/gemini/generate-gif', {
+  const response = await gmFetch('/api/gemini/generate-gif', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
@@ -119,7 +120,7 @@ export async function generateDialogueAudioWithAI(params: {
   voiceName?: CharacterVoiceName;
   style?: string;
 }): Promise<{ audioDataUrl: string; mimeType: string }> {
-  const response = await fetch('/api/gemini/generate-audio', {
+  const response = await gmFetch('/api/gemini/generate-audio', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),

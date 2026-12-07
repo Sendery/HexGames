@@ -7,6 +7,7 @@ import {
   Region,
   HexOrientation,
   RenderOptions,
+  TurnActivation,
 } from '../types';
 import {
   ANNOTATION_CATEGORY_STYLES,
@@ -30,6 +31,12 @@ import {
 } from './hexCore';
 
 export * from './hexCore';
+import { formatTurnActivation as formatTurnActivationCore } from './hexCore';
+import { t } from '../i18n';
+
+/** Browser version: translated with the active interface language. */
+export const formatTurnActivation = (ta: TurnActivation, turnLabel = 'Turn'): string =>
+  formatTurnActivationCore(ta, turnLabel, t);
 
 const hexToRgba = (hexColor: string, alpha: number): string => {
   const clean = hexColor.replace('#', '');
@@ -602,7 +609,7 @@ export const drawMap = (
         const dist = getHexDistance(startHex, endHex, orientation);
         const midX = (startHex.center.x + endHex.center.x) / 2;
         const midY = (startHex.center.y + endHex.center.y) / 2;
-        const label = `${dist} ${dist === 1 ? 'hex' : 'hexes'}`;
+        const label = dist === 1 ? t('1 hex') : t('{n} hexes', { n: dist });
         const pillFontSize = Math.max(12, Math.min(20, Math.round(config.hexSize * 0.36)));
         ctx.font = `600 ${pillFontSize}px "JetBrains Mono", monospace`;
         const metrics = ctx.measureText(label);

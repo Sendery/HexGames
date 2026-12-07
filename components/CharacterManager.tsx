@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
-import { CharacterVoiceName, ReferenceCharacter } from '../types';
+import { CharacterStats, CharacterVoiceName, GameItem, InventoryEntry, ReferenceCharacter } from '../types';
+import { DEFAULT_CHARACTER_STATS, normalizeStats, STAT_KEYS } from '../services/compendium';
+import { ImageGalleryField } from './ImageField';
+
 import { CHARACTER_VOICE_OPTIONS, REGION_COLOR_PALETTE } from '../constants';
 import { isSafeMediaUrl } from '../services/hexCore';
 import { generateAnimatedGifWithAI } from '../services/geminiService';
@@ -9,11 +12,14 @@ import {
   DeleteIcon,
   EditIcon,
   FilmIcon,
+  MinusIcon,
+  PackageIcon,
   SaveIcon,
   SparklesIcon,
   UploadIcon,
   UsersIcon,
 } from './icons';
+import { t } from '../i18n';
 
 interface CharacterManagerProps {
   characters: ReferenceCharacter[];
@@ -21,7 +27,18 @@ interface CharacterManagerProps {
   onDeleteCharacter: (characterId: string) => void;
   variant?: 'panel' | 'modal';
   onClose?: () => void;
+  /** Compendium items, for the inventory. */
+  items?: GameItem[];
 }
+
+const STAT_LABEL: Record<keyof CharacterStats, string> = {
+  level: 'Level',
+  health: 'Health',
+  strength: 'Strength',
+  dexterity: 'Dexterity',
+  cunning: 'Cunning',
+  baseDie: 'Base die',
+};
 
 export const CharacterManager: React.FC<CharacterManagerProps> = ({
   characters,
@@ -29,7 +46,21 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
   onDeleteCharacter,
   variant = 'panel',
   onClose,
+  items = [],
 }) => {
+  const [stats, setStats] = useState<CharacterStats | null>(null);
+  const [gallery, setGallery] = useState<string[]>([]);
+  const [inventory, setInventory] = useState<InventoryEntry[]>([]);
+  const [itemToAdd, setItemToAdd] = useState('');
+  const itemById = new Map(items.map((i) => [i.id, i]));
+  const changeQty = (itemId: string, delta: number) =>
+    setInventory((inv) => {
+      const found = inv.find((e) => e.itemId === itemId);
+      if (!found) return delta > 0 ? [...inv, { itemId, quantity: delta }] : inv;
+      const quantity = found.quantity + delta;
+      return quantity <= 0 ? inv.filter((e) => e.itemId !== itemId) : inv.map((e) => (e.itemId === itemId ? { ...e, quantity } : e));
+    });
+  const inventoryTotal = inventory.reduce((sum, e) => sum + (itemById.get(e.itemId)?.price ?? 0) * e.quantity, 0);
   const [editing, setEditing] = useState<ReferenceCharacter | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
 
@@ -54,6 +85,9 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
     setVoiceStyle('');
     setDefaultGifUrl('');
     setGifPrompt('');
+    setStats(null);
+    setGallery([]);
+    setInventory([]);
     setErrorMsg(null);
     setIsFormOpen(true);
   };
@@ -70,6 +104,9 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
     setGifPrompt(
       [ch.name, ch.role, ch.description].filter(Boolean).join(', ')
     );
+    setStats(ch.stats ? normalizeStats(ch.stats) : null);
+    setGallery(ch.gallery || []);
+    setInventory(ch.inventory || []);
     setErrorMsg(null);
     setIsFormOpen(true);
   };
@@ -78,7 +115,7 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setErrorMsg('Please select a GIF, WebP, PNG, or SVG image file.');
+      setErrorMsg(t('Please select a GIF, WebP, PNG, or SVG image file.'));
       return;
     }
     const reader = new FileReader();
@@ -98,7 +135,7 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
         .filter(Boolean)
         .join(', ');
     if (!effectivePrompt) {
-      setErrorMsg('Enter a character description or GIF prompt first.');
+      setErrorMsg(t('Enter a character description or GIF prompt first.'));
       return;
     }
     setIsGeneratingGif(true);
@@ -117,7 +154,7 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
       });
       setDefaultGifUrl(result.gifDataUrl);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to generate character GIF.');
+      setErrorMsg(err instanceof Error ? err.message : t('Failed to generate character GIF.'));
     } finally {
       setIsGeneratingGif(false);
     }
@@ -126,12 +163,12 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      setErrorMsg('Character name is required.');
+      setErrorMsg(t('Character name is required.'));
       return;
     }
     const cleanUrl = defaultGifUrl.trim();
     if (cleanUrl && !isSafeMediaUrl(cleanUrl)) {
-      setErrorMsg('GIF URL must start with https://, http://, /, or image data URL.');
+      setErrorMsg(t('GIF URL must start with https://, http://, /, or image data URL.'));
       return;
     }
 
@@ -146,6 +183,9 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
       voiceName,
       voiceStyle: voiceStyle.trim() || undefined,
       defaultGifUrl: cleanUrl || undefined,
+      stats: stats ? normalizeStats(stats) : undefined,
+      gallery,
+      inventory: inventory.filter((e) => itemById.has(e.itemId)),
     });
     setIsFormOpen(false);
     setEditing(null);
@@ -157,7 +197,7 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
         <div className="flex items-center gap-2">
           <UsersIcon className="w-4 h-4 text-sky-400" />
           <span className="text-xs font-semibold text-slate-200">
-            Reference Characters ({characters.length})
+            {t('Cast ({n})', { n: characters.length })}
           </span>
         </div>
         <div className="flex items-center gap-1.5">
@@ -167,14 +207,13 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
               onClick={openNewForm}
               className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-500 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
-              <AddIcon /> Add Character
-            </button>
+              <AddIcon /> {t('Add character')}</button>
           )}
           {variant === 'modal' && onClose && (
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close character library"
+              aria-label={t('Close character library')}
               className="p-1.5 text-slate-400 hover:text-white rounded-md"
             >
               <CloseIcon />
@@ -190,56 +229,54 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
         >
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-semibold text-white">
-              {editing ? `Edit ${editing.name}` : 'New Reference Character'}
+              {editing ? `Edit ${editing.name}` : t('New Reference Character')}
             </h4>
             <button
               type="button"
               onClick={() => setIsFormOpen(false)}
               className="text-xs text-slate-400 hover:text-white"
             >
-              Cancel
-            </button>
+              {t('Cancel')}</button>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Name</label>
+              <label className="block text-xs text-slate-400 mb-1">{t('Name')}</label>
               <input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Captain Veyra"
+                placeholder={t('Captain Veyra')}
                 className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500"
               />
             </div>
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Role / Title</label>
+              <label className="block text-xs text-slate-400 mb-1">{t('Role / Title')}</label>
               <input
                 type="text"
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
-                placeholder="Scout Commander"
+                placeholder={t('Scout Commander')}
                 className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">
-              Lore, Personality &amp; Appearance (AI Reference)
-            </label>
+            <label className="block text-xs text-slate-400 mb-1">
+              {t('Lore, Personality & Appearance (AI Reference)')}</label>
             <textarea
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Silver-cloaked ranger, speaks concisely, scarred left brow..."
+              placeholder={t('Silver-cloaked ranger, speaks concisely, scarred left brow...')}
               className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Voice Preset</label>
+              <label className="block text-xs text-slate-400 mb-1">{t('Voice Preset')}</label>
               <select
                 value={voiceName}
                 onChange={(e) => setVoiceName(e.target.value as CharacterVoiceName)}
@@ -247,20 +284,20 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
               >
                 {CHARACTER_VOICE_OPTIONS.map((v) => (
                   <option key={v.id} value={v.id}>
-                    {v.label}
+                    {t(v.label)}
                   </option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Accent Color</label>
+              <label className="block text-xs text-slate-400 mb-1">{t('Accent Color')}</label>
               <div className="flex items-center gap-1.5 pt-1">
                 {REGION_COLOR_PALETTE.slice(0, 6).map((sw) => (
                   <button
                     key={sw}
                     type="button"
                     onClick={() => setColor(sw)}
-                    aria-label={`Color ${sw}`}
+                    aria-label={t('Color {color}', { color: sw })}
                     className={`w-5 h-5 rounded-full border ${
                       color.toLowerCase() === sw.toLowerCase()
                         ? 'border-white scale-110'
@@ -274,14 +311,13 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">
-              Voice Direction (Optional)
-            </label>
+            <label className="block text-xs text-slate-400 mb-1">
+              {t('Voice Direction (Optional)')}</label>
             <input
               type="text"
               value={voiceStyle}
               onChange={(e) => setVoiceStyle(e.target.value)}
-              placeholder="Calm, crisp tactical radio tone"
+              placeholder={t('Calm, crisp tactical radio tone')}
               className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500"
             />
           </div>
@@ -289,18 +325,16 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
           {/* Character GIF Portrait */}
           <div className="space-y-2 pt-2 border-t border-slate-800">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium text-slate-300 flex items-center gap-1.5">
+              <span className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
                 <FilmIcon className="w-3.5 h-3.5 text-sky-400" />
-                Character GIF (Upload, URL, or AI)
-              </span>
+                {t('Character GIF (Upload, URL, or AI)')}</span>
               {defaultGifUrl && (
                 <button
                   type="button"
                   onClick={() => setDefaultGifUrl('')}
-                  className="text-[11px] text-rose-400 hover:text-rose-300"
+                  className="text-xs text-rose-400 hover:text-rose-300"
                 >
-                  Clear GIF
-                </button>
+                  {t('Clear GIF')}</button>
               )}
             </div>
 
@@ -308,13 +342,13 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
               <div className="flex items-center gap-3 p-2 bg-slate-900 border border-slate-800 rounded-md">
                 <img
                   src={defaultGifUrl}
-                  alt={name || 'Character GIF preview'}
+                  alt={name || t('Character GIF preview')}
                   referrerPolicy="no-referrer"
                   className="w-16 h-16 rounded-md object-cover bg-slate-950 border border-slate-800 shrink-0"
                 />
-                <p className="text-[11px] text-slate-400 break-all line-clamp-2">
+                <p className="text-xs text-slate-400 break-all line-clamp-2">
                   {defaultGifUrl.startsWith('data:image/gif')
-                    ? 'Animated GIF loaded in character profile'
+                    ? t('Animated GIF loaded in character profile')
                     : defaultGifUrl}
                 </p>
               </div>
@@ -325,12 +359,11 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
                 type="text"
                 value={defaultGifUrl}
                 onChange={(e) => setDefaultGifUrl(e.target.value)}
-                placeholder="Paste GIF / image URL or upload file..."
+                placeholder={t('Paste GIF / image URL or upload file...')}
                 className="flex-grow px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500"
               />
               <label className="px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0">
-                <UploadIcon /> Upload
-                <input
+                <UploadIcon /> {t('Upload')}<input
                   type="file"
                   accept="image/gif,image/webp,image/png,image/svg+xml"
                   onChange={handleGifFileUpload}
@@ -344,7 +377,7 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
                 type="text"
                 value={gifPrompt}
                 onChange={(e) => setGifPrompt(e.target.value)}
-                placeholder="AI GIF prompt (defaults to name & traits)..."
+                placeholder={t('AI GIF prompt (defaults to name & traits)...')}
                 className="flex-grow px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500"
               />
               <button
@@ -353,9 +386,119 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
                 disabled={isGeneratingGif}
                 className="px-2.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-400 rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0"
               >
-                <SparklesIcon /> {isGeneratingGif ? 'Generating...' : 'AI GIF'}
+                <SparklesIcon /> {isGeneratingGif ? t('Generating...') : t('AI GIF')}
               </button>
             </div>
+          </div>
+
+          {/* Character sheet */}
+          <div className="space-y-2 pt-2 border-t border-slate-800">
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={stats !== null}
+                onChange={(e) => setStats(e.target.checked ? { ...DEFAULT_CHARACTER_STATS } : null)}
+                className="accent-sky-500"
+              />
+              {t('Character sheet (stats)')}
+            </label>
+            {stats && (
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                {STAT_KEYS.map((key) => (
+                  <label key={key} className="block">
+                    <span className="block text-[11px] text-slate-400 mb-0.5">{t(STAT_LABEL[key])}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={stats[key]}
+                      onChange={(e) => setStats({ ...stats, [key]: Number(e.target.value) })}
+                      className="w-full px-2 py-1 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 tabular-nums"
+                    />
+                  </label>
+                ))}
+                <label className="block">
+                  <span className="block text-[11px] text-slate-400 mb-0.5">{t('Base die')}</span>
+                  <input
+                    value={stats.baseDie}
+                    onChange={(e) => setStats({ ...stats, baseDie: e.target.value })}
+                    placeholder="d20"
+                    className="w-full px-2 py-1 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 font-mono"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          {/* Inventory */}
+          <div className="space-y-2 pt-2 border-t border-slate-800">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+                <PackageIcon className="w-3.5 h-3.5 text-amber-300" /> {t('Inventory')}
+              </span>
+              {inventory.length > 0 && (
+                <span className="text-[11px] text-slate-400 tabular-nums">{t('Total value {n}', { n: inventoryTotal })}</span>
+              )}
+            </div>
+            {items.length === 0 ? (
+              <p className="text-xs text-slate-500">{t('Create items in the Compendium to fill inventories.')}</p>
+            ) : (
+              <>
+                {inventory.length > 0 && (
+                  <ul className="space-y-1">
+                    {inventory.map((e) => {
+                      const item = itemById.get(e.itemId);
+                      if (!item) return null;
+                      return (
+                        <li key={e.itemId} className="flex items-center gap-2 px-2 py-1 bg-slate-900 border border-slate-800 rounded-md text-xs">
+                          <span className="flex-grow truncate text-slate-100">{item.name}</span>
+                          {item.minLevel !== undefined && stats && stats.level < item.minLevel && (
+                            <span className="text-[10px] text-amber-300">{t('Needs level {n}', { n: item.minLevel })}</span>
+                          )}
+                          <button type="button" onClick={() => changeQty(e.itemId, -1)} aria-label={t('One less')} className="p-0.5 text-slate-400 hover:text-white">
+                            <MinusIcon />
+                          </button>
+                          <span className="w-6 text-center tabular-nums text-slate-100">{e.quantity}</span>
+                          <button type="button" onClick={() => changeQty(e.itemId, 1)} aria-label={t('One more')} className="p-0.5 text-slate-400 hover:text-white">
+                            <AddIcon />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                <div className="flex gap-2">
+                  <select
+                    value={itemToAdd}
+                    onChange={(e) => setItemToAdd(e.target.value)}
+                    aria-label={t('Item to add')}
+                    className="flex-grow px-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100"
+                  >
+                    <option value="">{t('Choose an item…')}</option>
+                    {items.map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.name}
+                        {i.price !== undefined ? ` (${i.price})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!itemToAdd}
+                    onClick={() => {
+                      changeQty(itemToAdd, 1);
+                      setItemToAdd('');
+                    }}
+                    className="px-2.5 py-1.5 text-xs font-medium text-slate-100 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 rounded-md"
+                  >
+                    {t('Give')}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="pt-2 border-t border-slate-800">
+            <ImageGalleryField values={gallery} onChange={setGallery} label={t('Gallery')} onError={setErrorMsg} />
           </div>
 
           {errorMsg && (
@@ -366,23 +509,20 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
 
           <button
             type="submit"
-            className="w-full py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-md transition-colors flex items-center justify-center gap-1.5"
+            className="w-full py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-500 rounded-md transition-colors flex items-center justify-center gap-1.5"
           >
-            <SaveIcon /> Save Character
-          </button>
+            <SaveIcon /> {t('Save character')}</button>
         </form>
       ) : characters.length === 0 ? (
         <div className="p-4 bg-slate-950/60 border border-slate-800 rounded-lg text-center space-y-2">
           <p className="text-xs text-slate-400">
-            Create reference characters with GIF portraits and voice presets to cast them in map event dialogues.
-          </p>
+            {t('Cast members are the speakers in your story dialogues. Give them a portrait GIF and a voice preset.')}</p>
           <button
             type="button"
             onClick={openNewForm}
             className="px-3 py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-500 rounded-md transition-colors"
           >
-            Create First Character
-          </button>
+            {t('Add first cast member')}</button>
         </div>
       ) : (
         <div className="space-y-2">
@@ -409,16 +549,28 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
                 )}
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-slate-100 truncate">{ch.name}</p>
-                  <p className="text-[11px] text-slate-400 truncate">
-                    {[ch.role || 'Character', ch.voiceName || 'Kore', ch.defaultGifUrl ? 'GIF' : 'No GIF'].join(' · ')}
+                  <p className="text-xs text-slate-400 truncate">
+                    {[ch.role || t('Character'), ch.voiceName || 'Kore', ch.defaultGifUrl ? 'GIF' : t('No GIF')].join(' · ')}
                   </p>
+                  {(ch.stats || (ch.inventory?.length ?? 0) > 0) && (
+                    <p className="text-[11px] text-slate-500 truncate tabular-nums">
+                      {[
+                        ch.stats ? t('Level {n}', { n: ch.stats.level }) : '',
+                        ch.stats ? t('{n} HP', { n: ch.stats.health }) : '',
+                        ch.stats?.baseDie ?? '',
+                        ch.inventory?.length ? t('{n} items', { n: ch.inventory.reduce((s, e) => s + e.quantity, 0) }) : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  )}
                 </div>
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => openEditForm(ch)}
-                  aria-label={`Edit ${ch.name}`}
+                  aria-label={t('Edit {name}', { name: ch.name })}
                   className="p-1.5 text-slate-400 hover:text-sky-400 rounded-md hover:bg-slate-800 transition-colors"
                 >
                   <EditIcon />
@@ -426,7 +578,7 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
                 <button
                   type="button"
                   onClick={() => onDeleteCharacter(ch.id)}
-                  aria-label={`Delete ${ch.name}`}
+                  aria-label={t('Delete {name}', { name: ch.name })}
                   className="p-1.5 text-slate-400 hover:text-rose-400 rounded-md hover:bg-slate-800 transition-colors"
                 >
                   <DeleteIcon />

@@ -1,14 +1,47 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import ImageSetup, { SetupConfigPayload } from './components/ImageSetup';
-import MapEditor, { EditorRemoteUIState } from './components/MapEditor';
+import MapEditor from './components/MapEditor';
 import ExportView from './components/ExportView';
-import { MapData, View } from './types';
+import { CompendiumWorkspace } from './components/CompendiumView';
+import {
+  MapData,
+  SessionInfo,
+  View,
+  WorkspaceHistoryInfo,
+  WorkspaceUIState,
+  WorkspaceUIStatePatch,
+} from './types';
+import { LanguageMenu, RoomButton, SessionDialog } from './components/session';
+import { loadStoredLocale, setLocale, t } from './i18n';
 import { generateHexGrid, hydrateMapData } from './services/mapService';
-import { LogoIcon } from './components/icons';
+import { mergeUiState } from './services/uiState';
+import { gmFetch, gmUrl } from './services/sessionClient';
+import {
+  BotIcon,
+  BookOpenIcon,
+  CalendarClockIcon,
+  ExportIcon,
+  KeyboardIcon,
+  LogoIcon,
+  MapWorkspaceIcon,
+  PackageIcon,
+  SavedIcon,
+  SaveErrorIcon,
+} from './components/icons';
+import {
+  ConfirmDialog,
+  ConfirmRequest,
+  Notify,
+  ShortcutsDialog,
+  Toast,
+  ToastStack,
+} from './components/ui';
 import {
   AUTOSAVE_STORAGE_KEY,
   DEFAULT_HEX_ORIENTATION,
   DEFAULT_TIMELINE_CONFIG,
+  DEFAULT_WORKSPACE_UI_STATE,
+  resetSessionUiState,
 } from './constants';
 
 interface ServerWorkspaceSnapshot {
@@ -16,27 +49,55 @@ interface ServerWorkspaceSnapshot {
   updatedAt: string;
   source: 'ui' | 'mcp' | 'system';
   mapData: MapData | null;
-  uiState: EditorRemoteUIState & { view: View };
+  uiState: WorkspaceUIState;
+  history?: WorkspaceHistoryInfo;
+  lastAgentActivityAt?: string | null;
 }
 
-const DEFAULT_UI_STATE: EditorRemoteUIState = {
-  turnFilterEnabled: true,
-  currentTurn: 1,
-  focusedHexId: null,
-  focusedEventId: null,
-  measureHexIds: [null, null],
-  focusedDialogueEventId: null,
-  activeDialogueLineIndex: null,
-};
+type SaveStatus = { state: 'idle' } | { state: 'saved'; at: Date } | { state: 'error' };
 
-const App: React.FC = () => {
-  const [view, setView] = useState<View>(View.Setup);
+const EMPTY_HISTORY: WorkspaceHistoryInfo = { canUndo: false, canRedo: false, undoDepth: 0, redoDepth: 0 };
+const AGENT_ACTIVE_WINDOW_MS = 2 * 60 * 1000;
+
+/** Cheap fingerprint of the editable map content (ignores the large image string). */
+const mapSignature = (m: MapData | null) =>
+  m
+    ? JSON.stringify([m.name, m.annotations, m.regions, m.characters, m.timeline, m.config, m.items, m.itemTags, m.rules, m.ruleCategories, m.chapters, m.storySummary, m.hexes.length, m.image.length])
+    : 'none';
+
+// Labels are English source strings, translated at render time with t().
+const NAV_ITEMS: { view: View; label: string; icon: React.ReactNode }[] = [
+  { view: View.Editor, label: 'Map', icon: <MapWorkspaceIcon /> },
+  { view: View.Timeline, label: 'Timeline', icon: <CalendarClockIcon /> },
+  { view: View.Story, label: 'Story', icon: <BookOpenIcon /> },
+  { view: View.Compendium, label: 'Compendium', icon: <PackageIcon /> },
+  { view: View.Export, label: 'Export', icon: <ExportIcon /> },
+];
+
+const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onDeviceLocaleChange }) => {
   const [mapData, setMapData] = useState<MapData | null>(null);
-  const [uiState, setUiState] = useState<EditorRemoteUIState>(DEFAULT_UI_STATE);
+  const [uiState, setUiState] = useState<WorkspaceUIState>(DEFAULT_WORKSPACE_UI_STATE);
+  const [history, setHistory] = useState<WorkspaceHistoryInfo>(EMPTY_HISTORY);
+  const [lastAgentActivityAt, setLastAgentActivityAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>({ state: 'idle' });
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [session, setSession] = useState<SessionInfo | null>(null);
+  const [isSessionOpen, setIsSessionOpen] = useState(false);
+  const [gmKey, setGmKeyState] = useState<string | null>(null);
+  const view = uiState.view;
 
   const lastServerVersionRef = useRef<number>(0);
   const hasReceivedInitialSseRef = useRef<boolean>(false);
   const isApplyingRemoteRef = useRef<boolean>(false);
+  /** The map object the server already has (so we only upload real local edits). */
+  const serverMapRef = useRef<MapData | null>(null);
+  const lastAgentToastAtRef = useRef<number>(0);
+  const pendingSyncRef = useRef<(() => Promise<void>) | null>(null);
+  const mapDataRef = useRef<MapData | null>(null);
+  mapDataRef.current = mapData;
 
   const [savedDraft, setSavedDraft] = useState<MapData | null>(() => {
     try {
@@ -52,9 +113,33 @@ const App: React.FC = () => {
     return null;
   });
 
-  // Subscribe to live server workspace updates (MCP <-> UI bidirectional sync)
+  // ---------------------------------------------------------------------------
+  // Toasts
+  // ---------------------------------------------------------------------------
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const notify: Notify = useCallback(
+    (message, options) => {
+      const id = Date.now() + Math.random();
+      setToasts((prev) => [...prev.slice(-2), { id, message, ...options }]);
+      window.setTimeout(() => dismissToast(id), options?.action ? 7000 : 4000);
+    },
+    [dismissToast]
+  );
+
+  // Re-evaluate "agent active" indicator periodically
   useEffect(() => {
-    const es = new EventSource('/api/workspace/stream');
+    const timer = window.setInterval(() => setNow(Date.now()), 15000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // ---------------------------------------------------------------------------
+  // Live server workspace (MCP <-> UI bidirectional sync)
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    const es = new EventSource(gmUrl('/api/workspace/stream'));
 
     const handleWorkspaceEvent = (event: MessageEvent<string>) => {
       try {
@@ -62,28 +147,34 @@ const App: React.FC = () => {
         const isInitial = !hasReceivedInitialSseRef.current;
         hasReceivedInitialSseRef.current = true;
 
+        if (snap.history) setHistory(snap.history);
+        if (snap.lastAgentActivityAt) setLastAgentActivityAt(Date.parse(snap.lastAgentActivityAt));
+
         if (snap.version <= lastServerVersionRef.current) return;
         lastServerVersionRef.current = snap.version;
 
-        // Do not overwrite active UI edits with echoes we sent ourselves
-        if (snap.source === 'ui') return;
+        // Do not overwrite active UI edits with echoes we sent ourselves (but always load the
+        // workspace on first connect, e.g. after a reload).
+        if (snap.source === 'ui' && !isInitial) return;
         // On initial connect to a fresh empty server, leave Setup clean (autosave banner remains available)
         if (isInitial && snap.source === 'system' && !snap.mapData) return;
 
-        isApplyingRemoteRef.current = true;
-        setMapData(snap.mapData ? hydrateMapData(snap.mapData) : null);
-        setView(snap.uiState?.view ?? (snap.mapData ? View.Editor : View.Setup));
-        if (snap.uiState) {
-          setUiState({
-            turnFilterEnabled: snap.uiState.turnFilterEnabled,
-            currentTurn: snap.uiState.currentTurn,
-            focusedHexId: snap.uiState.focusedHexId,
-            focusedEventId: snap.uiState.focusedEventId,
-            measureHexIds: snap.uiState.measureHexIds ?? [null, null],
-            focusedDialogueEventId: snap.uiState.focusedDialogueEventId ?? null,
-            activeDialogueLineIndex: snap.uiState.activeDialogueLineIndex ?? null,
-          });
+        const mapChanged = mapSignature(snap.mapData) !== mapSignature(mapDataRef.current);
+        if (
+          snap.source === 'mcp' &&
+          mapChanged &&
+          !isInitial &&
+          Date.now() - lastAgentToastAtRef.current > 3000
+        ) {
+          lastAgentToastAtRef.current = Date.now();
+          notify(snap.mapData ? t('An agent updated the map') : t('An agent closed the map'), { tone: 'agent' });
         }
+
+        isApplyingRemoteRef.current = true;
+        const nextMap = snap.mapData ? hydrateMapData(snap.mapData) : null;
+        serverMapRef.current = nextMap;
+        setMapData(nextMap);
+        setUiState(mergeUiState(DEFAULT_WORKSPACE_UI_STATE, snap.uiState ?? { view: nextMap ? View.Editor : View.Setup }));
         window.requestAnimationFrame(() => {
           isApplyingRemoteRef.current = false;
         });
@@ -92,89 +183,182 @@ const App: React.FC = () => {
       }
     };
 
+    const handleSessionEvent = (event: MessageEvent<string>) => {
+      try {
+        setSession(JSON.parse(event.data) as SessionInfo);
+      } catch {
+        // Ignore malformed SSE packets
+      }
+    };
+
     es.addEventListener('workspace', handleWorkspaceEvent as EventListener);
+    es.addEventListener('session', handleSessionEvent as EventListener);
     return () => {
       es.removeEventListener('workspace', handleWorkspaceEvent as EventListener);
+      es.removeEventListener('session', handleSessionEvent as EventListener);
       es.close();
     };
-  }, []);
+  }, [notify]);
 
-  // Push local UI mutations to the shared workspace store so MCP agents see live state
+  // Push local UI mutations to the shared workspace store so MCP agents see live state.
+  // The map itself is only uploaded when it actually changed locally.
   useEffect(() => {
     if (!hasReceivedInitialSseRef.current || isApplyingRemoteRef.current) return;
 
-    const timer = window.setTimeout(() => {
-      fetch('/api/workspace', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mapData,
-          uiState: {
-            view,
-            ...uiState,
-          },
-          source: 'ui',
-        }),
-      })
-        .then(async (res) => {
-          if (!res.ok) return;
-          const data = (await res.json()) as { version?: number };
-          if (typeof data.version === 'number') {
-            lastServerVersionRef.current = Math.max(lastServerVersionRef.current, data.version);
-          }
-        })
-        .catch(() => {
-          // Ignore transient network errors when offline
+    const send = async () => {
+      pendingSyncRef.current = null;
+      const includeMap = mapData !== serverMapRef.current;
+      if (includeMap) serverMapRef.current = mapData;
+      try {
+        const res = await gmFetch('/api/workspace', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...(includeMap ? { mapData } : {}),
+            uiState,
+            source: 'ui',
+          }),
         });
-    }, 150);
-
+        if (!res.ok) return;
+        const data = (await res.json()) as { version?: number };
+        if (typeof data.version === 'number') {
+          lastServerVersionRef.current = Math.max(lastServerVersionRef.current, data.version);
+        }
+      } catch {
+        // Ignore transient network errors when offline
+      }
+    };
+    pendingSyncRef.current = send;
+    const timer = window.setTimeout(send, 150);
     return () => window.clearTimeout(timer);
-  }, [mapData, view, uiState]);
+  }, [mapData, uiState]);
 
+  // ---------------------------------------------------------------------------
+  // Autosave to this browser
+  // ---------------------------------------------------------------------------
   useEffect(() => {
     if (!mapData) return;
-    try {
-      localStorage.setItem(AUTOSAVE_STORAGE_KEY, JSON.stringify(mapData));
-      setSavedDraft(mapData);
-    } catch {
-      // Skip autosave if image exceeds browser storage quota
-    }
-  }, [mapData]);
-
-  const handleUiStatePatch = useCallback((patch: Partial<EditorRemoteUIState>) => {
-    setUiState((prev) => {
-      const next: EditorRemoteUIState = {
-        turnFilterEnabled: patch.turnFilterEnabled ?? prev.turnFilterEnabled,
-        currentTurn: patch.currentTurn ?? prev.currentTurn,
-        focusedHexId: patch.focusedHexId !== undefined ? patch.focusedHexId : prev.focusedHexId,
-        focusedEventId:
-          patch.focusedEventId !== undefined ? patch.focusedEventId : prev.focusedEventId,
-        measureHexIds: patch.measureHexIds ?? prev.measureHexIds,
-        focusedDialogueEventId:
-          patch.focusedDialogueEventId !== undefined
-            ? patch.focusedDialogueEventId
-            : prev.focusedDialogueEventId,
-        activeDialogueLineIndex:
-          patch.activeDialogueLineIndex !== undefined
-            ? patch.activeDialogueLineIndex
-            : prev.activeDialogueLineIndex,
-      };
-      if (
-        next.turnFilterEnabled === prev.turnFilterEnabled &&
-        next.currentTurn === prev.currentTurn &&
-        next.focusedHexId === prev.focusedHexId &&
-        next.focusedEventId === prev.focusedEventId &&
-        next.measureHexIds[0] === prev.measureHexIds[0] &&
-        next.measureHexIds[1] === prev.measureHexIds[1] &&
-        next.focusedDialogueEventId === prev.focusedDialogueEventId &&
-        next.activeDialogueLineIndex === prev.activeDialogueLineIndex
-      ) {
-        return prev;
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(AUTOSAVE_STORAGE_KEY, JSON.stringify(mapData));
+        setSavedDraft(mapData);
+        setSaveStatus({ state: 'saved', at: new Date() });
+      } catch {
+        setSaveStatus((prev) => {
+          if (prev.state !== 'error') {
+            notify(t('Autosave failed: this map is too large for browser storage. Export a JSON copy.'), {
+              tone: 'warning',
+            });
+          }
+          return { state: 'error' };
+        });
       }
-      return next;
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [mapData, notify]);
+
+  // ---------------------------------------------------------------------------
+  // Language: shared by the Game Master's browsers (and MCP set_language)
+  // ---------------------------------------------------------------------------
+  // Only after the first server snapshot: before it, uiState is the local default ('') and applying
+  // it would switch the language back (and remount the app) before the shared choice arrives.
+  useEffect(() => {
+    if (!hasReceivedInitialSseRef.current) return;
+    setLocale(uiState.locale || loadStoredLocale());
+  }, [uiState.locale]);
+
+  const changeLocale = useCallback(
+    async (pref: string) => {
+      try {
+        await gmFetch('/api/workspace', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ uiState: { locale: pref }, source: 'ui' }),
+        });
+      } catch {
+        // Offline: the choice still applies to this browser
+      }
+      onDeviceLocaleChange(pref);
+    },
+    [onDeviceLocaleChange]
+  );
+
+  // ---------------------------------------------------------------------------
+  // Game session (room code, players)
+  // ---------------------------------------------------------------------------
+  const openSession = useCallback(async () => {
+    setIsSessionOpen(true);
+    try {
+      const res = await gmFetch('/api/session');
+      const body = (await res.json()) as SessionInfo & { gmKey?: string };
+      setSession({ roomCode: body.roomCode, players: body.players });
+      setGmKeyState(body.gmKey ?? null);
+    } catch {
+      // Keep the last known session
+    }
+  }, []);
+
+  const rotateRoomCode = useCallback(() => {
+    setConfirmRequest({
+      title: t('Create a new room code?'),
+      message: <p>{t('Everyone at the table is disconnected and must join with the new code.')}</p>,
+      confirmLabel: t('New room code'),
+      tone: 'danger',
+      onConfirm: async () => {
+        const res = await gmFetch('/api/session/rotate', { method: 'POST' });
+        if (res.ok) setSession((await res.json()) as SessionInfo);
+      },
     });
   }, []);
 
+  const removePlayer = useCallback(async (playerId: string) => {
+    const res = await gmFetch(`/api/session/players/${encodeURIComponent(playerId)}`, { method: 'DELETE' });
+    if (res.ok) setSession(((await res.json()) as { session: SessionInfo }).session);
+  }, []);
+
+  // ---------------------------------------------------------------------------
+  // UI state helpers
+  // ---------------------------------------------------------------------------
+  const patchUi = useCallback(
+    (patch: WorkspaceUIStatePatch | ((prev: WorkspaceUIState) => WorkspaceUIStatePatch)) => {
+      setUiState((prev) => {
+        const resolved = typeof patch === 'function' ? patch(prev) : patch;
+        const next = mergeUiState(prev, resolved);
+        return JSON.stringify(next) === JSON.stringify(prev) ? prev : next;
+      });
+    },
+    []
+  );
+
+  const navigate = useCallback(
+    (nextView: View) => {
+      if (nextView !== View.Setup && !mapDataRef.current) return;
+      patchUi({ view: nextView });
+    },
+    [patchUi]
+  );
+
+  const runHistory = useCallback(
+    async (action: 'undo' | 'redo') => {
+      // Make sure the latest local edit reached the server before rewinding.
+      if (pendingSyncRef.current) await pendingSyncRef.current();
+      try {
+        const res = await gmFetch(`/api/workspace/${action}`, { method: 'POST' });
+        const data = (await res.json()) as { ok: boolean; error?: string; history?: WorkspaceHistoryInfo };
+        if (data.history) setHistory(data.history);
+        if (!data.ok && data.error) notify(data.error);
+      } catch {
+        notify(action === 'undo' ? t('Could not undo: the workspace server is not reachable.') : t('Could not redo: the workspace server is not reachable.'), { tone: 'warning' });
+      }
+    },
+    [notify]
+  );
+  const handleUndo = useCallback(() => runHistory('undo'), [runHistory]);
+  const handleRedo = useCallback(() => runHistory('redo'), [runHistory]);
+
+  // ---------------------------------------------------------------------------
+  // Map lifecycle
+  // ---------------------------------------------------------------------------
   const handleMapCreation = useCallback((payload: SetupConfigPayload) => {
     const { naturalWidth: width, naturalHeight: height } = payload.imageElement;
     const orientation = payload.config.orientation ?? DEFAULT_HEX_ORIENTATION;
@@ -194,14 +378,37 @@ const App: React.FC = () => {
       },
       timeline: { ...DEFAULT_TIMELINE_CONFIG, milestones: [] },
     });
-    setUiState(DEFAULT_UI_STATE);
-    setView(View.Editor);
+    setUiState((prev) => resetSessionUiState(prev, View.Editor));
   }, []);
 
-  const handleReset = () => {
+  const closeMap = useCallback(() => {
     setMapData(null);
-    setUiState(DEFAULT_UI_STATE);
-    setView(View.Setup);
+    setUiState((prev) => resetSessionUiState(prev, View.Setup));
+    notify(t('Map closed. It is kept as a draft you can resume.'), {
+      action: { label: t('Undo'), run: () => void runHistory('undo') },
+    });
+  }, [notify, runHistory]);
+
+  const requestNewMap = () => {
+    if (!mapData) {
+      navigate(View.Setup);
+      return;
+    }
+    setConfirmRequest({
+      title: t('Start a new map?'),
+      message: (
+        <>
+          <p>
+            <strong className="text-white">{mapData.name || t('Untitled Realm')}</strong> {t('will be closed.')}</p>
+          <p className="text-slate-400">
+            {t('It stays saved as a draft in this browser and you can undo this step.')}{saveStatus.state === 'error' && ` ${t('Autosave failed for this map, so export a JSON copy first.')}`}
+          </p>
+        </>
+      ),
+      confirmLabel: t('Close map and start new'),
+      tone: 'primary',
+      onConfirm: closeMap,
+    });
   };
 
   const handleDiscardDraft = () => {
@@ -215,118 +422,167 @@ const App: React.FC = () => {
 
   const handleRehydrate = (data: MapData) => {
     setMapData(hydrateMapData(data));
-    setUiState(DEFAULT_UI_STATE);
-    setView(View.Editor);
+    setUiState((prev) => resetSessionUiState(prev, View.Editor));
   };
 
-  const renderView = () => {
-    switch (view) {
-      case View.Editor:
-        if (!mapData) {
-          return (
-            <ImageSetup
-              onMapCreate={handleMapCreation}
-              onRehydrate={handleRehydrate}
-              savedDraft={savedDraft}
-              onDiscardDraft={handleDiscardDraft}
-            />
-          );
-        }
-        return (
-          <MapEditor
-            mapData={mapData}
-            setMapData={setMapData}
-            remoteUiState={uiState}
-            onUiStateChange={handleUiStatePatch}
-            onExport={() => setView(View.Export)}
-            onBackToSetup={handleReset}
-          />
-        );
-      case View.Export:
-        if (!mapData) {
-          return (
-            <ImageSetup
-              onMapCreate={handleMapCreation}
-              onRehydrate={handleRehydrate}
-              savedDraft={savedDraft}
-              onDiscardDraft={handleDiscardDraft}
-            />
-          );
-        }
-        return <ExportView mapData={mapData} onBackToEditor={() => setView(View.Editor)} />;
-      case View.Setup:
-      default:
-        return (
-          <ImageSetup
-            onMapCreate={handleMapCreation}
-            onRehydrate={handleRehydrate}
-            savedDraft={savedDraft}
-            onDiscardDraft={handleDiscardDraft}
-          />
-        );
-    }
-  };
+  // Global "?" shortcut
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (e.key === '?') {
+        e.preventDefault();
+        setIsShortcutsOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const agentActive = lastAgentActivityAt !== null && now - lastAgentActivityAt < AGENT_ACTIVE_WINDOW_MS;
+  const isWorkspaceView = view === View.Editor || view === View.Timeline || view === View.Story;
+
+  const setupScreen = (
+    <ImageSetup
+      onMapCreate={handleMapCreation}
+      onRehydrate={handleRehydrate}
+      savedDraft={savedDraft}
+      onDiscardDraft={handleDiscardDraft}
+    />
+  );
 
   return (
     <div className="min-h-screen bg-[#0b1120] text-slate-100 flex flex-col">
-      <header className="w-full max-w-[1440px] mx-auto flex items-center justify-between gap-8 px-4 py-4">
+      <header className="w-full max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3">
         <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
           <LogoIcon />
-          <h1 className="text-xl font-bold tracking-tight text-white">Hex Map Creator</h1>
+          <span className="text-lg font-bold tracking-tight text-white font-display">Hex Map Creator</span>
         </div>
 
-        <nav className="hidden sm:flex items-center gap-6 text-sm font-medium text-slate-400">
-          <button
-            type="button"
-            onClick={() => setView(View.Setup)}
-            className={`transition-colors whitespace-nowrap shrink-0 ${
-              view === View.Setup ? 'text-white' : 'hover:text-slate-200'
-            }`}
-          >
-            Setup
-          </button>
-          <button
-            type="button"
-            onClick={() => mapData && setView(View.Editor)}
-            disabled={!mapData}
-            className={`transition-colors whitespace-nowrap shrink-0 disabled:opacity-40 disabled:cursor-not-allowed ${
-              view === View.Editor ? 'text-white' : 'hover:text-slate-200'
-            }`}
-          >
-            Editor
-          </button>
-          <button
-            type="button"
-            onClick={() => mapData && setView(View.Export)}
-            disabled={!mapData}
-            className={`transition-colors whitespace-nowrap shrink-0 disabled:opacity-40 disabled:cursor-not-allowed ${
-              view === View.Export ? 'text-white' : 'hover:text-slate-200'
-            }`}
-          >
-            Export
-          </button>
+        <nav aria-label={t('Workspaces')} className="order-3 lg:order-none w-full lg:w-auto overflow-x-auto">
+          <ul className="flex items-center gap-1 p-1 bg-slate-900/80 border border-slate-800 rounded-xl w-max">
+            {NAV_ITEMS.map((item) => {
+              const active = view === item.view;
+              return (
+                <li key={item.view}>
+                  <button
+                    type="button"
+                    onClick={() => navigate(item.view)}
+                    disabled={!mapData}
+                    aria-current={active ? 'page' : undefined}
+                    title={!mapData ? t('Create or open a map first') : undefined}
+                    className={`flex items-center gap-2 px-3 py-1.5 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap disabled:opacity-35 disabled:cursor-not-allowed ${
+                      active ? 'bg-sky-600 text-white' : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                    }`}
+                  >
+                    {item.icon}
+                    {t(item.label)}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         </nav>
 
-        <div className="shrink-0">
-          {view !== View.Setup ? (
+        <div className="flex items-center gap-2 shrink-0">
+          <RoomButton session={session} onClick={openSession} />
+          {agentActive && (
+            <span
+              className="hidden md:flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-violet-200 bg-violet-950/60 border border-violet-700/60 rounded-full"
+              title={t('An AI agent is working on this workspace through MCP. Its changes appear here live.')}
+            >
+              <BotIcon className="w-3.5 h-3.5" /> <span className="sr-only 2xl:not-sr-only">{t('Agent active')}</span></span>
+          )}
+          {mapData && saveStatus.state === 'saved' && (
+            <span
+              className="hidden md:flex items-center gap-1.5 text-xs text-slate-400"
+              title={t('Autosaved in this browser at {time}', { time: saveStatus.at.toLocaleTimeString() })}
+            >
+              <SavedIcon className="w-4 h-4 text-emerald-400" /> <span className="sr-only 2xl:not-sr-only">{t('Saved')}</span></span>
+          )}
+          {mapData && saveStatus.state === 'error' && (
             <button
               type="button"
-              onClick={handleReset}
-              className="px-4 py-2 text-xs font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              onClick={() => navigate(View.Export)}
+              className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-amber-200 bg-amber-950/60 border border-amber-700/60 rounded-full"
+              title={t('This map is too large for browser storage. Export a JSON copy to keep your work.')}
             >
-              Create New Map
-            </button>
-          ) : (
-            <span className="text-xs text-slate-500 whitespace-nowrap shrink-0">
-              Cartography Studio
-            </span>
+              <SaveErrorIcon className="w-4 h-4" /> {t('Not saved locally')}</button>
+          )}
+          <LanguageMenu value={uiState.locale} onChange={(pref) => void changeLocale(pref)} />
+          <button
+            type="button"
+            onClick={() => setIsShortcutsOpen(true)}
+            aria-label={t('Keyboard shortcuts')}
+            title={t('Keyboard shortcuts (?)')}
+            className="p-2 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg"
+          >
+            <KeyboardIcon />
+          </button>
+          {view !== View.Setup && (
+            <button
+              type="button"
+              onClick={requestNewMap}
+              className="px-3.5 py-2 text-sm font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors whitespace-nowrap"
+            >
+              {t('New map')}</button>
           )}
         </div>
       </header>
 
-      <main className="w-full flex-grow flex items-start justify-center pt-1">
-        {renderView()}
+      <main className="w-full flex-grow flex items-start justify-center">
+        {!mapData || view === View.Setup ? (
+          setupScreen
+        ) : view === View.Compendium ? (
+          <CompendiumWorkspace
+            mapData={mapData}
+            setMapData={setMapData}
+            tab={uiState.compendiumTab}
+            filters={uiState.compendiumFilters}
+            onUiChange={patchUi}
+            onOpenCharacter={() => patchUi({ view: View.Story, storyMode: 'cast' })}
+            onOpenChapter={(id) => patchUi({ view: View.Story, storyMode: 'chapters', focusedChapterId: id })}
+            onConfirm={setConfirmRequest}
+            notify={notify}
+          />
+        ) : view === View.Export ? (
+          <ExportView mapData={mapData} onBackToEditor={() => navigate(View.Editor)} />
+        ) : isWorkspaceView ? (
+          <MapEditor
+            mapData={mapData}
+            setMapData={setMapData}
+            ui={uiState}
+            onUiChange={patchUi}
+            onNavigate={navigate}
+            notify={notify}
+            history={history}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onConfirm={setConfirmRequest}
+          />
+        ) : (
+          setupScreen
+        )}
       </main>
+
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      {confirmRequest && (
+        <ConfirmDialog request={confirmRequest} onClose={() => setConfirmRequest(null)} />
+      )}
+      {isShortcutsOpen && <ShortcutsDialog onClose={() => setIsShortcutsOpen(false)} />}
+      {isSessionOpen && (
+        <SessionDialog
+          session={session}
+          gmKey={gmKey}
+          onClose={() => setIsSessionOpen(false)}
+          onRotate={rotateRoomCode}
+          onRemovePlayer={(id) => void removePlayer(id)}
+          onPreview={() => {
+            setIsSessionOpen(false);
+            if (mapDataRef.current) patchUi({ view: View.Editor, layers: { previewPlayerView: true } });
+          }}
+        />
+      )}
     </div>
   );
 };

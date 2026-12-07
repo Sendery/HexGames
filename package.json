@@ -9,7 +9,8 @@
     "start": "node server.ts",
     "lint": "tsc --noEmit",
     "preview": "vite preview",
-    "mcp": "tsx mcp/stdio.ts"
+    "mcp": "tsx mcp/stdio.ts",
+    "i18n:check": "node scripts/i18n-check.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.7.0",

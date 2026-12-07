@@ -2,67 +2,180 @@
 
 This document defines mandatory engineering rules for any human developer or AI coding agent working on **Hex Map Creator**.
 
-## 1. Mandatory MCP Parity Rule
+## 0. Golden Rule: every feature works for people AND for agents (MCP)
 
-**Every feature, workflow, or interactive capability in this application MUST have full support in the Model Context Protocol (MCP) server.**
+> **Every development and every feature of this application MUST be usable both by a person in the browser and by an AI agent through the MCP server.**
+> A feature is not finished until an agent can do, through MCP, everything a person can do with it in the UI.
+>
+> *(ES) Todo desarrollo o funcionalidad de la aplicación tiene que tener soporte en el MCP, de forma que la aplicación pueda ser usada indistintamente por un usuario (navegador) o por un agente (vía MCP).*
 
-- Any action a human user can perform in the UI (map setup, grid configuration, hex inspection, distance measurement, event creation/editing/linking/batching, timeline playback & milestones, region painting/editing, and exports) **must** be exposed as a typed MCP tool or resource so an external AI agent can operate the application end-to-end via MCP.
-- Whenever a new feature or UI control is added or modified:
-  1. Implement the pure domain logic in a shared isomorphic module (`services/hexCore.ts`) usable by both the browser React client and the Node.js server/MCP runtime.
-  2. Expose or update the corresponding MCP tool(s) and/or resource(s) in `mcp/createMcpServer.ts` with strict `zod` input validation and descriptive schemas.
-  3. Ensure state mutations propagate through the shared workspace store (`server/workspaceStore.ts`) so live browser sessions update automatically via SSE (`/api/workspace/stream`) when an agent drives the app via MCP, and vice versa.
-  4. Verify both transports (**HTTP Streamable MCP** at `POST /mcp` on port `3000` and **Stdio MCP** via `npm run mcp`) compile cleanly and pass runtime verification.
+This applies to:
 
-## 2. Architecture Overview
+- **Data actions**: creating, editing, deleting, linking, reordering, importing, exporting, generating.
+- **UI actions**: navigation between workspaces and tabs, selection, tools, layers, filters, camera, playback, opening/closing dialogs, undo/redo.
+- **Reads**: anything a person can see (lists, details, counts, alerts, previews) must be readable through a tool or resource.
 
-- **Shared Domain Core (`services/hexCore.ts`)**: Pure TypeScript hex math (`generateHexGrid`, `getHexVertices`, `getHexDistance`, `getHexNeighbors`, `getHexesInRadius`), turn-activation evaluation (`isAnnotationActiveOnTurn`, `doesAnnotationTriggerOnTurn`), coordination conflict detection (`getCoordinationAlerts`), linear dialogue sequencing & sanitization (`getLinearDialogueEvents`, `syncDialogueFullText`, `isSafeMediaUrl`), and text exports (`generateMarkdownLegend`, `generateCsvSchedule`, `generateDialoguesMarkdown`).
-- **Workspace Store (`server/workspaceStore.ts`)**: Authoritative server-side state holding `mapData` (`MapData | null`) and `uiState` (`view`, `turnFilterEnabled`, `currentTurn`, `focusedHexId`, `focusedEventId`, `measureHexIds`, `focusedDialogueEventId`, `activeDialogueLineIndex`), plus subscriber broadcast hooks for real-time UI synchronization.
-- **MCP Server (`mcp/createMcpServer.ts`)**: Registers all MCP **Tools**, **Resources**, and **Prompts** using `@modelcontextprotocol/sdk`.
-- **MCP Transports**:
-  - **Streamable HTTP (`POST /mcp`, `GET /mcp`, `DELETE /mcp`)** mounted directly on the Express server (`server.ts`, port `3000`).
-  - **Stdio (`mcp/stdio.ts`, script `npm run mcp`)** for local CLI and desktop MCP clients (bridges to the running HTTP workspace when available, or operates standalone).
-- **Browser Sync (`App.tsx` + `components/MapEditor.tsx`)**: Subscribes to `/api/workspace/stream` (SSE) and pushes local edits to `/api/workspace` so human users and MCP agents can collaborate on the same live map seamlessly.
+### Definition of done (checklist for every PR / change)
+
+1. [ ] Domain logic lives in a shared, DOM-free module (`services/hexCore.ts`, `services/proceduralCore.ts`, `services/uiState.ts`, …) usable by the browser **and** the Node server.
+2. [ ] If the change adds or changes **UI state** that a person can control (a tab, toggle, filter, selection, mode, dialog), that state lives in the shared `WorkspaceUIState` (`types.ts`), has a default in `DEFAULT_WORKSPACE_UI_STATE` (`constants.ts`) and a zod schema in `server/uiStateSchema.ts`. Do **not** keep controllable UI state only in local React state.
+3. [ ] A typed MCP tool (or resource) in `mcp/createMcpServer.ts` exposes the action, with strict `zod` validation and a description written in the same words the UI uses (see glossary).
+4. [ ] Mutations go through `workspaceStore` (`server/workspaceStore.ts`) so they are broadcast over SSE to every browser, recorded in the shared undo/redo history, and visible to other agents.
+5. [ ] The browser applies changes coming from MCP live (no reload), and changes made in the browser are visible to MCP (`get_workspace_state`).
+6. [ ] The capability matrix below (section 3) is updated.
+7. [ ] `npm run lint` and `npm run build` pass, and the new tools were exercised over **HTTP** (`POST /mcp`) and **stdio** (`npm run mcp`).
+8. [ ] Every visible text is wrapped in `t('…')` (English sentence as the key, `{placeholders}` for values) and has a translation in every language: `npm run i18n:check` reports 0 missing (see section 5).
+9. [ ] Roles are respected (see section 6): new Game Master endpoints stay behind `requireGm`, and anything players can see goes through `services/playerView.ts`. Data marked **Hidden from players** must never reach `/api/table/*` or `/mcp/player`.
+
+**Allowed exceptions** (document them in section 3 when you add one):
+purely presentational, per-device behaviour (mouse hover, tooltips, toasts, the keyboard-shortcuts help, onboarding hints), and things that physically require the person's device (microphone recording, OS file pickers, browser `localStorage` drafts, file downloads). For device-bound inputs, MCP must still offer an equivalent path (e.g. pass a data URL instead of picking a file).
+
+## 1. Architecture Overview
+
+- **Shared domain core**
+  - `services/hexCore.ts`: hex math (`generateHexGrid`, `getHexVertices`, `getHexDistance`, `getHexNeighbors`, `getHexesInRadius`), turn activation (`isAnnotationActiveOnTurn`, `doesAnnotationTriggerOnTurn`), coordination alerts (`getCoordinationAlerts`), dialogue sequencing (`getLinearDialogueEvents`, `syncDialogueFullText`, `isSafeMediaUrl`) and text exports (`generateMarkdownLegend`, `generateCsvSchedule`, `generateDialoguesMarkdown`).
+  - `services/proceduralCore.ts`: DOM-free procedural terrain (`synthesizeTerrain`, `buildProceduralOverlaySvg`), used by the Setup screen and by `create_procedural_map`.
+  - `services/uiState.ts`: `mergeUiState`, the single merge rule for UI state patches (browser, server and MCP).
+  - `services/storyFlow.ts`: `buildStoryFlow` (threads = lanes, turns = columns, links = edges, merges and decisions) and `storyFlowToMermaid`, used by Timeline › Story flow and `get_story_flow`.
+  - `services/compendium.ts`: Compendium items, item tags, rules, rule categories, starter rules merge (`mergeStarterRules`), character sheets (`normalizeStats`) and inventories (`changeInventory`, `setInventory`, `findCharactersWithItem`), `generateCompendiumMarkdown`. Every mutation is a pure `MapData → MapData` function used by the browser and the MCP tools.
+  - `services/storyChapters.ts`: Story › Chapters tree (`buildChapterTree`, `createChapter`, `moveChapter`, `deleteChapter`), links written as `@[label](kind:id)` (`parseChapterContent`, `resolveMention`, `findBrokenMentions`) and `generateStoryMarkdown`. Chapter text is plain text and is never rendered as HTML.
+  - `data/starterRules.ts`: the starter rule book, added only on request (`load_starter_rules`, **Load starter rules**).
+  - `services/playerView.ts`: what players may see (`isEventVisibleToPlayers`, `filterMapForPlayers`, `buildPlayerTableState`), used by the player API, the player MCP, `get_player_view` and **Preview as player**.
+- **Shared UI state (`WorkspaceUIState` in `types.ts`)**: `view` (setup / editor = Map / timeline / story / compendium / export), Compendium tab and filters (`compendiumTab`, `compendiumFilters`), open chapter (`focusedChapterId`), turn filter, current turn, playback, focused hex/event, measurement, active tool, sidebar tab, timeline tab and filters, story mode / beat / line / auto-play, layers, event filters, open event dialog (`eventEditor`) and one-shot camera commands (`viewportCommand`, identified by a `nonce`).
+- **Workspace store (`server/workspaceStore.ts`)**: authoritative `mapData` + `uiState`, SSE broadcast, **shared undo/redo history** (browser and agents use the same stack; rapid browser syncs are coalesced), `lastAgentActivityAt` (drives the "Agent active" badge) and **turn playback** (the server advances `currentTurn` while `isPlaying`, so every screen moves together).
+- **Session store (`server/sessionStore.ts`)**: room code, players (token per seat) and the Game Master key (`HEXMAP_GM_KEY` or random, printed at startup).
+- **Root in the browser (`Root.tsx`)**: decides the seat: Game Master app (`App.tsx`), player app (`components/PlayerApp.tsx`) or join screen (`components/session.tsx`).
+- **Server-side rendering (`server/imageRendering.ts`)**: procedural map images and PNG map export via `@resvg/resvg-js`, so agents get the same outputs as the browser.
+- **MCP server (`mcp/createMcpServer.ts`)**: all MCP tools, resources and prompts (Game Master). Every tool call marks agent activity.
+- **Player MCP server (`mcp/createPlayerMcpServer.ts`)**: read-only tools for players' agents (`get_table_state`, `list_visible_events`, `inspect_hex`), filtered like the player app.
+- **Transports**
+  - Streamable HTTP: `POST /mcp` on the Express server (`server.ts`, port 3000). Game Master only: loopback, or the key in `X-GM-Key` / `Authorization: Bearer`.
+  - Player HTTP: `POST /mcp/player?token=<token>` (token from `POST /api/table/join`).
+  - Stdio: `npm run mcp` (`mcp/stdio.ts`). When a local HTTP server is running it bridges to it (shared state and shared undo history); otherwise it runs standalone.
+- **Browser sync (`App.tsx`)**: subscribes to `GET /api/workspace/stream` (SSE); pushes UI state on every change and the map only when it actually changed (`POST /api/workspace`); undo/redo call `POST /api/workspace/undo|redo`.
+
+## 2. UI vocabulary (use the same words in UI, tool descriptions and docs)
+
+| Term | Meaning | Code / MCP name |
+| --- | --- | --- |
+| Map (workspace) | Canvas editor with sidebar and timeline bar | `View.Editor` (`'editor'`) |
+| Timeline (workspace) | Schedule matrix, event manager, phases, alerts | `View.Timeline`; tabs `matrix` (Schedule), `manage` (Events), `milestones` (Phases), `alerts` |
+| Story (workspace) | Dialogue beats: Play, Edit, Cast, Chapters | `View.Story`; modes `player`, `editor`, `cast`, `chapters` |
+| Compendium (workspace) | Items and Rules of the game | `View.Compendium`; tabs `items`, `rules` |
+| Item | Equipment, consumable or artefact in the Compendium; can be carried | `GameItem`, `*_item` tools |
+| Rule | Entry of the rule book; **active** rules are in play and visible to players | `GameRule` (`isActive`), `*_rule` tools |
+| Chapter / scene | Part of the written story (scenes are sub-chapters) | `StoryChapter`, `*_chapter` tools |
+| Link (in a chapter) | Reference to an event, cast member, item, rule, region or chapter inside chapter text | `@[label](kind:id)` |
+| Character sheet | Stats of a cast member (level, health, strength, dexterity, cunning, base die) | `ReferenceCharacter.stats` |
+| Inventory | Items a cast member carries, with quantities | `ReferenceCharacter.inventory`, `change_inventory` |
+| Follow-up | Event linked after another; **Create and link follow-up** makes one | `linkedEventIds`, `create_event` (`followUpOf`) |
+| Event | Anything placed on a hex (never "annotation" or "note" in the UI) | `Annotation`, `*_event` tools |
+| Phase | Named span of turns on the timeline | `TimelineMilestone`, `*_milestone` tools |
+| Cast / cast member | Characters that speak in dialogues | `ReferenceCharacter`, `*_character` tools |
+| Story beat | An event with a dialogue, in linear order | `dialogue.linearOrder` |
+| Selected hex | Hex chosen with the Select tool; shown in the sidebar panel | `focusedHexId`, `select_hex` |
+| New map | Close the current map (kept as a draft, undoable) | `reset_workspace` |
+| Game Master | Builds the map, runs the timeline, sees everything | loopback or Game Master key; `/mcp` |
+| Player | Joins with the room code; read-only map on the Game Master's turn | `PlayerApp`, `/api/table/*`, `/mcp/player` |
+| Room code | 6-character code players use to join; **New room code** disconnects everybody | `get_session`, `rotate_room_code` |
+| Game Master key | Secret that makes another device a Game Master | `X-GM-Key`, never returned by MCP |
+| Hidden from players | Story-critical event or region only the Game Master sees | `hiddenFromPlayers` |
+| Preview as player | The Game Master sees the map exactly as players do | `layers.previewPlayerView`, `get_player_view` |
+| Story thread | Line of the story an event belongs to; a lane in the Story flow | `thread` |
+| Story flow | Timeline tab: threads as lanes, follow-up links as arrows | `timelineTab: 'flow'`, `get_story_flow` |
+| Decision | The choice written on a follow-up link; an event with several follow-ups is a decision point | `linkLabels`, `link_events` (`decision`) |
+| Merge | An event several links arrive at: threads join there | `StoryFlowNode.isMerge` |
 
 ## 3. Complete Interactive Capability ↔ MCP Tool Matrix
 
-| UI Area | User Interaction | MCP Tool / Resource |
+| UI area | Person's interaction | MCP tool / resource |
 | --- | --- | --- |
-| Workspace & Setup | View current map state & stats | `get_workspace_state`, `hexmap://workspace/current` |
-| Workspace & Setup | Create new hex map / grid from config | `create_map` |
-| Workspace & Setup | Update map name, hex size, orientation, grid style | `update_map_config` |
-| Workspace & Setup | Generate AI SVG map via Gemini | `generate_ai_map` |
-| Workspace & Setup | Import / load `.json` project | `import_map_json` |
-| Workspace & Setup | Reset / clear workspace | `reset_workspace` |
-| Viewport & Navigation | Switch view, focus hex/event, toggle turn filter | `set_workspace_view` |
-| Hex Grid & Spatial | List hexes (optional region/bounds filter) | `list_hexes` |
-| Hex Grid & Spatial | Inspect hex details, regions, active events | `inspect_hex` |
-| Hex Grid & Spatial | Measure hex distance & show line on map | `measure_hex_distance` |
-| Hex Grid & Spatial | Find neighbors or hexes within radius | `get_hexes_in_radius` |
-| Events & Notes | List/filter events by turn, status, priority, category, region | `list_events` |
-| Events & Notes | Create event/note on any hex | `create_event` |
-| Events & Notes | Update event title, notes, category, status, priority, schedule | `update_event` |
-| Events & Notes | Delete event (and prune dangling links) | `delete_event` |
-| Events & Notes | Link/unlink follow-up event dependencies | `link_events` |
-| Events & Notes | Batch status change, turn shift, or deletion | `batch_update_events` |
-| Timeline & Phases | Configure turn unit, horizon (`maxTurn`), playback speed | `update_timeline_config` |
-| Timeline & Phases | Set active turn / All Turns mode | `set_active_turn` |
-| Timeline & Phases | Create / delete timeline milestones & phases | `create_milestone`, `delete_milestone` |
-| Coordination & Alerts | Run overload/stacking/horizon diagnostics | `get_coordination_alerts`, `hexmap://workspace/alerts` |
-| Regions | List regions with hex & event counts | `list_regions` |
-| Regions | Create region with hexes and color | `create_region` |
-| Regions | Rename, recolor, add/remove hexes in region | `update_region` |
-| Regions | Delete region | `delete_region` |
-| Reference Cast | List, create, update, or delete reference characters (with GIFs & voices) | `list_characters`, `create_character`, `update_character`, `delete_character`, `hexmap://workspace/characters` |
-| Event Dialogues | List linear story beats & dialogues | `list_dialogues` |
-| Event Dialogues | Create/replace event dialogue (scene GIF, audio track, text, lines) | `set_event_dialogue` |
-| Event Dialogues | Add, edit, or delete individual dialogue lines | `add_dialogue_line`, `update_dialogue_line`, `delete_dialogue_line` |
-| Event Dialogues | Clear event dialogue or reorder linear story beats (`#1..#N`) | `delete_event_dialogue`, `reorder_linear_dialogues` |
-| Event Dialogues | Open & focus live Cutscene Player / Dialogue Studio on a beat/line | `focus_dialogue`, `set_workspace_view` |
-| AI Story & Media | Generate AI script from cast, animated `.gif`, or speech `.wav` audio | `generate_ai_dialogue`, `generate_ai_gif`, `generate_ai_dialogue_audio` |
-| Exports | Export full project JSON, Markdown legend, CSV schedule, or Cast & Dialogues MD | `export_map`, `hexmap://workspace/legend.md`, `hexmap://workspace/schedule.csv`, `hexmap://workspace/dialogues.md` |
+| **Header** | Switch workspace (Map, Timeline, Story, Compendium, Export) | `navigate`, `set_workspace_view` |
+| Header | New map (with confirmation) | `reset_workspace` (undo with `undo`) |
+| Header | Undo / Redo (sidebar buttons, Ctrl+Z / Ctrl+Shift+Z) | `undo`, `redo` |
+| Header | "Saved" / "Agent active" status | `get_workspace_state` (`history`, `version`) |
+| Header | Language selector (Game Master screens) | `set_language` (`auto`, `en`, `es`) → `uiState.locale` |
+| Header › room code | Game session: room code, invite link, players online | `get_session` |
+| Game session | Remove a player / New room code | `remove_player`, `rotate_room_code` (not undoable: players must join again) |
+| Game session | Preview as player | `set_layer_visibility` (`previewPlayerView`), `get_player_view` |
+| **Setup** | Procedural map (theme, seed, aspect ratio) | `create_procedural_map` |
+| Setup | AI map from a prompt | `generate_ai_map` |
+| Setup | Upload an image | `create_map` (`imageDataUrl`) |
+| Setup | Load a `.json` project | `import_map_json` |
+| Setup | Hex size, orientation, grid color/opacity, map name | `create_map`, `update_map_config` |
+| **Map › canvas** | Select / Pan / Measure tools (keys 1-3) | `set_active_tool` |
+| Map › canvas | Click a hex (select) / arrow keys | `select_hex`, `inspect_hex` |
+| Map › canvas | Double-click a hex / "Add event" / edit an event (event dialog) | `open_event_editor`, `close_event_editor`, `create_event`, `update_event`, `delete_event` |
+| Map › canvas | Measure distance between two hexes | `measure_hex_distance` |
+| Map › canvas | Zoom in/out, fit, center (wheel, +/−/0 buttons) | `control_viewport` |
+| Map › Layers menu | Grid, coordinates, regions, region tint, event links, story path, grid opacity, hover magnifier | `set_layer_visibility` |
+| Map › sidebar | Events / Regions tabs | `navigate` (`sidebarTab`) |
+| Map › Events tab | Search, status and category filters, "Show everything" | `set_event_filters` |
+| Map › Events tab | List events, jump to one | `list_events`, `select_hex` |
+| Map › Regions tab | Create region (paint hexes), edit, recolor, delete | `create_region`, `update_region`, `delete_region` |
+| Map › Regions tab | Click a region to center it | `control_viewport` (`center_region`) |
+| Map › spatial queries | Neighbours / radius, list hexes | `get_hexes_in_radius`, `list_hexes` |
+| **Map › timeline bar** | All turns / By turn, previous / next, pick a turn | `set_active_turn`, `control_playback` |
+| Map › timeline bar | Play / pause (P) | `control_playback` |
+| Map › timeline bar | Alerts badge | `navigate` (`timelineTab: 'alerts'`), `get_coordination_alerts` |
+| **Timeline** | Tabs Schedule / Story flow / Events / Phases / Alerts | `navigate` (`timelineTab`) |
+| Timeline › Story flow | See threads, merges and decisions; open an event; Copy as Mermaid | `get_story_flow` (`format` json or mermaid, `includeHidden`, `open`), `export_map` (`story_flow_mermaid`), `open_event_editor` |
+| Event dialog | Story thread, Hidden from players, decision on each follow-up link | `create_event` / `update_event` (`thread`, `hiddenFromPlayers`, `linkLabels`), `link_events` (`decision`), `batch_update_events` (`thread`, `hiddenFromPlayers`) |
+| Region form | Hidden from players | `create_region` / `update_region` (`hiddenFromPlayers`) |
+| Timeline | Filter bar (search, status, priority, category, group by) | `set_timeline_filters`, `list_events` |
+| Timeline › Schedule | Shift an event earlier/later, edit, open dialogue | `update_event`, `batch_update_events`, `open_event_editor`, `focus_dialogue` |
+| Timeline › Events | Quick-add, multi-select batch status / shift / delete | `create_event`, `batch_update_events` |
+| Timeline › Events | Link follow-up events | `link_events` |
+| Timeline › Phases | Turn unit, horizon (max turn), playback speed | `update_timeline_config` |
+| Timeline › Phases | Add / delete phases (agents can also edit) | `create_milestone`, `update_milestone`, `delete_milestone` |
+| Timeline › Alerts | Overload / stacking / horizon diagnostics, follow-up scheduled before its cause; edit/delete regions | `get_coordination_alerts`, `hexmap://workspace/alerts`, `update_region`, `delete_region` |
+| **Story** | Play / Edit / Cast modes | `navigate` (`storyMode`) |
+| Story › Play | Select beat, previous/next line or beat, auto-play | `focus_dialogue` (`lineIndex`, `autoPlay`) |
+| Story › Play | Locate beat on the map | `select_hex` / `control_viewport` |
+| Story › beats rail | Reorder beats | `reorder_linear_dialogues` |
+| Story › Edit | Create/replace dialogue, scene GIF, audio track, transcript | `set_event_dialogue`, `delete_event_dialogue` |
+| Story › Edit | Add / edit / delete lines | `add_dialogue_line`, `update_dialogue_line`, `delete_dialogue_line` |
+| Story › Edit | AI script, AI GIF, AI voice audio | `generate_ai_dialogue`, `generate_ai_gif`, `generate_ai_dialogue_audio` |
+| Story › Cast | List / add / edit / delete cast members (GIF, voice) | `list_characters`, `create_character`, `update_character`, `delete_character`, `hexmap://workspace/characters` |
+| Story › Cast | Character sheet (stats), gallery, inventory (give / take items) | `create_character` / `update_character` (`stats`, `gallery`, `inventory`), `change_inventory` |
+| **Story › Chapters** | Open a chapter or the Story summary | `navigate` (`chapterId`, `null` = summary), `create_chapter` (`open`) |
+| Story › Chapters | Add chapter / scene / after; edit title, text, map event; delete | `create_chapter`, `update_chapter`, `delete_chapter` (undoable) |
+| Story › Chapters | Move up / down, indent / outdent | `move_chapter` (`direction`, `parentId`, `index`) |
+| Story › Chapters | Insert link, read links, broken links; Story summary | `update_chapter` (`@[label](kind:id)`), `list_chapters` (`links`, `brokenLinks`), `set_story_summary` |
+| **Compendium** | Items / Rules tabs; search, tag, category and status filters | `navigate` (`compendiumTab`), `set_compendium_filters` |
+| Compendium › Items | Add / edit / delete items (image, price, minimum level, tags, rules); who carries it | `list_items`, `create_item`, `update_item`, `delete_item` |
+| Compendium › Items | Item tags: add, rename, delete | `manage_item_tags` |
+| Compendium › Rules | Add / edit / delete rules, activate / deactivate | `list_rules`, `create_rule`, `update_rule` (`isActive`), `delete_rule` |
+| Compendium › Rules | Rule categories: add, rename, delete; Load starter rules | `manage_rule_categories`, `load_starter_rules` |
+| Event dialog | Create and link follow-up | `create_event` (`followUpOf`, `decision`) |
+| **Export** | JSON project, PNG image (layers, turn filter), Markdown legend, CSV schedule, dialogues Markdown, Story chapters Markdown, Compendium Markdown | `export_map` (`json`, `png`, `markdown`, `csv`, `dialogues_markdown`, `story_markdown`, `compendium_markdown`), `hexmap://workspace/story.md`, `hexmap://workspace/compendium.md`, `hexmap://workspace/legend.md`, `hexmap://workspace/schedule.csv`, `hexmap://workspace/dialogues.md` |
+| Any | Read the whole workspace + UI state | `get_workspace_state`, `hexmap://workspace/current` |
+| **Player** | Join with the room code and a name | `POST /api/table/join` → token |
+| Player | Read-only map on the Game Master's turn; inspect a hex; list what is visible | `/mcp/player`: `get_table_state`, `list_visible_events`, `inspect_hex` |
+| Player | Rules in play (active rules, search, category) | `/mcp/player`: `list_rules` |
+| Player | Layers (grid, coordinates, region tint, opacity), camera, selection | Local to the player's device (see exceptions) |
+
+**Documented exceptions (browser-only by nature):** mouse hover preview and hover magnifier rendering, tooltips, toasts, onboarding guide, keyboard-shortcuts dialog, microphone recording in Story › Edit (agents pass `audioUrl` data URLs or use `generate_ai_dialogue_audio`), OS file pickers (agents pass data URLs / JSON), file downloads (agents receive the content from `export_map`), the browser-local "Resume your last map" draft (`localStorage`; agents use the live server workspace instead), **each player's own view** (language, layers, camera and selection live on the player's device; players never change the shared workspace), the join screen and typing the Game Master key (agents authenticate with the key or the player token instead).
 
 ## 4. Security & Quality Rules for MCP Extensions
 
 - Validate every MCP tool argument with `zod` before mutating state.
 - Keep secrets (`GEMINI_API_KEY`) strictly on the server; never expose keys in MCP responses, resources, or client bundles.
-- Always run `npm run lint` (`tsc --noEmit`) and `npm run build` after modifying shared core or MCP files.
+- Destructive tools must be reversible through the shared history (`undo`) or explicitly say they are not.
+- Always run `npm run lint` (`tsc --noEmit`) and `npm run build` after modifying shared core, UI state or MCP files.
+
+## 5. Languages (i18n)
+
+- The interface is translated with `t()` from `i18n/index.ts`. The key is the English sentence itself, and values go in `{placeholders}`: `t('Event "{name}" deleted', { name })`. Never build a sentence by joining translated fragments, because word order changes between languages.
+- Texts that come from data constants (categories, statuses, priorities, turn units, themes…) stay in English in the data and are translated where they are shown: `t(EVENT_STATUS_META[s].label)`.
+- Server and MCP text stays in English. Shared domain helpers that produce visible text take a translator argument (e.g. `formatTurnActivation(ta, label, t)`).
+- Each language has its own dictionary (`i18n/es.ts`). To add one: copy `es.ts`, translate the values, add it to `LOCALES` and run `npm run i18n:check` (it must report 0 missing).
+- The Game Master's language is shared UI state (`uiState.locale`, `set_language`); `''` means "follow the browser". Each player chooses their own on their device.
+
+## 6. Roles and game sessions
+
+- **Game Master**: requests from the server's own machine (loopback) or carrying the Game Master key (`X-GM-Key` header, `Authorization: Bearer`, or `?gmKey=` for EventSource). Everything under `/api/workspace`, `/api/gemini`, `/api/session` and `/mcp` requires it (`requireGm` in `server.ts`).
+- **Players**: `POST /api/table/join { code, name }` returns a token. With it they read `/api/table/state`, `/api/table/image`, `/api/table/stream` (SSE) and `/mcp/player`. **New room code** and **Remove** invalidate tokens and send a `kicked` event.
+- What players receive is built only by `services/playerView.ts`: the Game Master's current turn; events active on that turn that are neither hidden nor cancelled, without their dialogues; regions that are not hidden; and phases that have started, without their notes; and the **active** rules with their categories. The cast, character sheets, items, inventories, chapters and the story summary are never sent. When you add fields to events or regions, decide whether players may see them and update `filterMapForPlayers`.
+- Never return the Game Master key from MCP tools or resources.
+

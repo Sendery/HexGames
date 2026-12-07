@@ -1,31 +1,42 @@
-import { MapData, View } from '../types';
+import {
+  MapData,
+  View,
+  WorkspaceHistoryInfo,
+  WorkspaceUIState,
+  WorkspaceUIStatePatch,
+} from '../types';
 import {
   DEFAULT_GRID_COLOR,
   DEFAULT_GRID_OPACITY,
   DEFAULT_HEX_ORIENTATION,
   DEFAULT_HEX_SIZE,
   DEFAULT_TIMELINE_CONFIG,
+  DEFAULT_WORKSPACE_UI_STATE,
+  resetSessionUiState,
 } from '../constants';
 import { generateHexGrid, hydrateMapData } from '../services/hexCore';
+import { mergeUiState } from '../services/uiState';
 
-export interface WorkspaceUIState {
-  view: View;
-  turnFilterEnabled: boolean;
-  currentTurn: number;
-  focusedHexId: string | null;
-  focusedEventId: string | null;
-  measureHexIds: [string | null, string | null];
-  focusedDialogueEventId?: string | null;
-  activeDialogueLineIndex?: number | null;
-}
+export { mergeUiState };
+
+export type { WorkspaceUIState };
+
+export type WorkspaceSource = 'ui' | 'mcp' | 'system';
 
 export interface WorkspaceSnapshot {
   version: number;
   updatedAt: string;
-  source: 'ui' | 'mcp' | 'system';
+  source: WorkspaceSource;
   mapData: MapData | null;
   uiState: WorkspaceUIState;
+  history: WorkspaceHistoryInfo;
+  /** ISO timestamp of the last MCP tool call, or null if no agent has acted yet. */
+  lastAgentActivityAt: string | null;
 }
+
+const HISTORY_LIMIT = 40;
+/** Consecutive browser syncs closer than this are merged into one undo step. */
+const UI_HISTORY_COALESCE_MS = 700;
 
 type Subscriber = (snapshot: WorkspaceSnapshot) => void;
 
@@ -58,20 +69,28 @@ export const createDefaultSvgDataUrl = (
 
 export class WorkspaceStore {
   private mapData: MapData | null = null;
-  private uiState: WorkspaceUIState = {
-    view: View.Setup,
-    turnFilterEnabled: true,
-    currentTurn: 1,
-    focusedHexId: null,
-    focusedEventId: null,
-    measureHexIds: [null, null],
-    focusedDialogueEventId: null,
-    activeDialogueLineIndex: null,
-  };
+  private uiState: WorkspaceUIState = { ...DEFAULT_WORKSPACE_UI_STATE };
   private version = 1;
   private updatedAt = new Date().toISOString();
-  private source: 'ui' | 'mcp' | 'system' = 'system';
+  private source: WorkspaceSource = 'system';
   private subscribers = new Set<Subscriber>();
+  private undoStack: (MapData | null)[] = [];
+  private redoStack: (MapData | null)[] = [];
+  private lastHistoryPushAt = 0;
+  private lastHistorySource: WorkspaceSource | null = null;
+  private lastAgentActivityAt: string | null = null;
+  /**
+   * When set (stdio MCP bridged to a running HTTP server), undo/redo are executed
+   * by the HTTP server so there is a single shared history.
+   */
+  historyDelegate: ((action: 'undo' | 'redo') => Promise<WorkspaceHistoryInfo>) | null = null;
+  /**
+   * Turn playback runs here, on the server, so every browser (Game Master and players)
+   * sees the same turn at the same time. Only the HTTP server enables it.
+   */
+  playbackEnabled = false;
+  private playbackTimer: ReturnType<typeof setInterval> | null = null;
+  private playbackSpeedMs = 0;
 
   getSnapshot(): WorkspaceSnapshot {
     return {
@@ -80,7 +99,23 @@ export class WorkspaceStore {
       source: this.source,
       mapData: this.mapData,
       uiState: this.uiState,
+      history: this.getHistoryInfo(),
+      lastAgentActivityAt: this.lastAgentActivityAt,
     };
+  }
+
+  getHistoryInfo(): WorkspaceHistoryInfo {
+    return {
+      canUndo: this.undoStack.length > 0,
+      canRedo: this.redoStack.length > 0,
+      undoDepth: this.undoStack.length,
+      redoDepth: this.redoStack.length,
+    };
+  }
+
+  /** Mark that an MCP agent just acted (shown as "Agent active" in the browser header). */
+  noteAgentActivity() {
+    this.lastAgentActivityAt = new Date().toISOString();
   }
 
   subscribe(listener: Subscriber): () => void {
@@ -97,28 +132,105 @@ export class WorkspaceStore {
     }
   }
 
-  replaceFromSync(
-    mapData: MapData | null,
-    uiState?: Partial<WorkspaceUIState>,
-    source: 'ui' | 'mcp' | 'system' = 'ui'
-  ): WorkspaceSnapshot {
-    this.mapData = mapData ? hydrateMapData(mapData) : null;
-    if (uiState) {
-      this.uiState = { ...this.uiState, ...uiState };
-    }
+  private bump(source: WorkspaceSource) {
     this.version += 1;
     this.updatedAt = new Date().toISOString();
     this.source = source;
+    if (source === 'mcp') this.noteAgentActivity();
     this.emit();
+    this.syncPlayback();
+  }
+
+  private syncPlayback() {
+    if (!this.playbackEnabled) return;
+    const shouldPlay = Boolean(this.mapData) && this.uiState.isPlaying;
+    const speed = Math.max(400, this.mapData?.timeline?.playbackSpeedMs ?? 1400);
+    if (!shouldPlay) {
+      if (this.playbackTimer) clearInterval(this.playbackTimer);
+      this.playbackTimer = null;
+      return;
+    }
+    if (this.playbackTimer && speed === this.playbackSpeedMs) return;
+    if (this.playbackTimer) clearInterval(this.playbackTimer);
+    this.playbackSpeedMs = speed;
+    this.playbackTimer = setInterval(() => {
+      const maxTurn = Math.max(1, this.mapData?.timeline?.maxTurn ?? 12);
+      const turn = this.uiState.currentTurn >= maxTurn ? 1 : this.uiState.currentTurn + 1;
+      this.uiState = mergeUiState(this.uiState, { currentTurn: turn, turnFilterEnabled: true });
+      this.bump('system');
+    }, speed);
+  }
+
+  /**
+   * Record the current map as an undo step before it is replaced.
+   * Browser syncs arriving in quick succession collapse into one step.
+   */
+  private recordHistory(next: MapData | null, source: WorkspaceSource) {
+    const now = Date.now();
+    const coalesce =
+      source === 'ui' &&
+      this.lastHistorySource === 'ui' &&
+      now - this.lastHistoryPushAt < UI_HISTORY_COALESCE_MS &&
+      this.undoStack.length > 0;
+    if (!coalesce) {
+      this.undoStack.push(this.mapData);
+      if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift();
+    }
+    this.redoStack = [];
+    this.lastHistoryPushAt = now;
+    this.lastHistorySource = source;
+    // Share the (large) image string with the previous version to keep history cheap.
+    if (next && this.mapData && next.image === this.mapData.image) {
+      next.image = this.mapData.image;
+    }
+  }
+
+  replaceFromSync(
+    mapData: MapData | null,
+    uiState?: WorkspaceUIStatePatch,
+    source: WorkspaceSource = 'ui'
+  ): WorkspaceSnapshot {
+    const next = mapData ? hydrateMapData(mapData) : null;
+    this.recordHistory(next, source);
+    this.mapData = next;
+    this.uiState = mergeUiState(this.uiState, uiState);
+    this.bump(source);
     return this.getSnapshot();
   }
 
-  updateUIState(patch: Partial<WorkspaceUIState>, source: 'ui' | 'mcp' = 'mcp'): WorkspaceSnapshot {
-    this.uiState = { ...this.uiState, ...patch };
-    this.version += 1;
-    this.updatedAt = new Date().toISOString();
-    this.source = source;
-    this.emit();
+  updateUIState(patch: WorkspaceUIStatePatch, source: 'ui' | 'mcp' = 'mcp'): WorkspaceSnapshot {
+    this.uiState = mergeUiState(this.uiState, patch);
+    this.bump(source);
+    return this.getSnapshot();
+  }
+
+  /** Undo the last map change (from the browser or an agent). */
+  undo(source: WorkspaceSource = 'mcp'): WorkspaceSnapshot {
+    if (this.undoStack.length === 0) throw new Error('Nothing to undo.');
+    const previous = this.undoStack.pop() ?? null;
+    this.redoStack.push(this.mapData);
+    return this.restore(previous, source);
+  }
+
+  redo(source: WorkspaceSource = 'mcp'): WorkspaceSnapshot {
+    if (this.redoStack.length === 0) throw new Error('Nothing to redo.');
+    const next = this.redoStack.pop() ?? null;
+    this.undoStack.push(this.mapData);
+    return this.restore(next, source);
+  }
+
+  private restore(mapData: MapData | null, source: WorkspaceSource): WorkspaceSnapshot {
+    const hadMap = Boolean(this.mapData);
+    this.mapData = mapData;
+    this.lastHistorySource = null;
+    if (!mapData) {
+      this.uiState = resetSessionUiState(this.uiState, View.Setup);
+    } else if (!hadMap || this.uiState.view === View.Setup) {
+      this.uiState = resetSessionUiState(this.uiState, View.Editor);
+    }
+    // Broadcast history restores as 'system' so every browser and bridged stdio process applies them.
+    if (source === 'mcp') this.noteAgentActivity();
+    this.bump('system');
     return this.getSnapshot();
   }
 
@@ -133,18 +245,15 @@ export class WorkspaceStore {
 
   mutateMap(
     updater: (current: MapData) => MapData,
-    source: 'ui' | 'mcp' = 'mcp',
-    uiPatch?: Partial<WorkspaceUIState>
+    source: WorkspaceSource = 'mcp',
+    uiPatch?: WorkspaceUIStatePatch
   ): WorkspaceSnapshot {
     const current = this.requireMap();
-    this.mapData = hydrateMapData(updater(current));
-    if (uiPatch) {
-      this.uiState = { ...this.uiState, ...uiPatch };
-    }
-    this.version += 1;
-    this.updatedAt = new Date().toISOString();
-    this.source = source;
-    this.emit();
+    const next = hydrateMapData(updater(current));
+    this.recordHistory(next, source);
+    this.mapData = next;
+    this.uiState = mergeUiState(this.uiState, uiPatch);
+    this.bump(source);
     return this.getSnapshot();
   }
 
@@ -194,20 +303,7 @@ export class WorkspaceStore {
       },
     };
 
-    return this.replaceFromSync(
-      newMap,
-      {
-        view: View.Editor,
-        turnFilterEnabled: true,
-        currentTurn: 1,
-        focusedHexId: null,
-        focusedEventId: null,
-        measureHexIds: [null, null],
-        focusedDialogueEventId: null,
-        activeDialogueLineIndex: null,
-      },
-      'mcp'
-    );
+    return this.replaceFromSync(newMap, resetSessionUiState(this.uiState, View.Editor), 'mcp');
   }
 }
 

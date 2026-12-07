@@ -1,297 +1,334 @@
-# Hex Map Creator
+<div align="center">
 
-Hex Map Creator is a dynamic web application designed for world-builders, game masters, and creators. It allows you to transform any image into an interactive, hexagonal tile map. You can upload your own artwork, generate a unique map using AI, annotate key locations, and export your work for use in other projects.
+# ⬢ Hex Map Creator
 
-This project is built with React, TypeScript, and the Canvas API for high-performance rendering. It is designed to be lightweight, dependency-free (via ESM), and easily portable to mobile platforms like Expo Go.
+**Turn any image into a living hex map for your tabletop campaign: plan it turn by turn, write the story, run the table, and let AI agents help.**
 
-## Technology Stack
+![React 19](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-7-3178c6?logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-8-646cff?logo=vite&logoColor=white)
+![Express](https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white)
+![MCP](https://img.shields.io/badge/MCP-81%20tools-8b5cf6)
+![Languages](https://img.shields.io/badge/i18n-EN%20%C2%B7%20ES-0ea5e9)
+![Roles](https://img.shields.io/badge/roles-Game%20Master%20%C2%B7%20Players-10b981)
 
-- **Frontend**: React 19, TypeScript
-- **Styling**: Tailwind CSS
-- **Rendering**: HTML5 Canvas API for high-performance 2D drawing
-- **AI Service**: Google Gemini API (`imagen-3.0-generate-002`)
-- **Module Loading**: ES Modules via `esm.sh` (no local `node_modules` required)
+![Tour of Hex Map Creator](docs/screenshots/tour.gif)
 
-## Key Features
+</div>
 
-- **AI-Powered Map Generation**:
-  - Leverage the power of Google's Gemini API to generate rich, detailed maps from a simple text prompt.
-- **Flexible Image Sources**:
-  - **Upload Image**: Upload your own map image (`.png`, `.jpg`, etc.) from your device.
-  - **Default Map**: Comes pre-loaded with a high-quality fantasy map for immediate use and testing.
-  - **Load from JSON**: Rehydrate a complete map project from a previously exported `.json` file.
-- **Interactive Map Configuration**:
-  - Before generation, use a slider to interactively adjust the hexagon tile size and see a live preview of how your image will be gridded, giving you full control over the map's scale.
-- **Advanced Map Exploration**:
-  - **Zoom & Pan**: Seamlessly zoom with the mouse wheel and pan across the map by holding `Shift` + Dragging. The cursor changes to indicate panning mode.
-  - **Overlay Controls**: Intuitive on-canvas buttons for zoom-in, zoom-out, and resetting the view to fit the map perfectly in the viewport.
-- **Dynamic Tile Interaction**:
-  - **3D Hover Effect**: As you mouse over a tile, it elevates in 3D with a dynamic shadow and magnifies the image content within it for a detailed view.
-  - **Adjustable Hover Zoom**: Use a slider to control the intensity of the hover magnification, from a subtle 1.1x to a powerful 6.0x.
-- **Rich Annotation System**:
-  - **Multi-Annotation per Tile**: Add multiple, distinct annotations to a single hexagon, each with its own category and notes.
-  - **Categorization**: Assign one of six categories (Interest, Resource, Enemy, Terrain, Objective, Danger) to each annotation, with unique icons and colors for at-a-glance recognition.
-  - **Full CRUD in Modal**: A clean, focused modal allows you to Add, View, Edit, and Delete all annotations for any given tile.
-  - **Live Annotation Counter**: A persistent side panel shows a live count of all annotations, sorted by category.
-- **Versatile Data Export**:
-  - **Rehydratable JSON**: Download a single `.json` file containing the entire map state (the image as a Base64 string, hex grid data, all annotations, and map configuration). This file can be re-uploaded to continue your work later.
-  - **High-Resolution PNG**: Export the current state of your map as a high-resolution PNG image, including all annotation icons, perfect for sharing or use in other applications.
+## ✨ At a glance
 
-## Getting Started (Local Web Development)
+![Chapters, Story flow, Rules, Character sheet, Preview as player and Spanish interface](docs/screenshots/collage.webp)
 
-This project uses modern ESM imports directly in the browser, so it does not require `npm install` to run.
+| | |
+| --- | --- |
+| 🗺️ **Map** | Events on hexes, regions, layers, measure, turn-by-turn playback |
+| 🕰️ **Timeline** | Schedule matrix, **Story flow** swimlanes, phases and alerts |
+| 📖 **Story** | Dialogue beats with voice and GIFs, the **Cast** with character sheets, and the written story in **Chapters** |
+| 📦 **Compendium** | **Items** and the **rule book**, with 125 starter rules on demand |
+| 🎲 **At the table** | The **Game Master** runs the turn; **players** join with a room code and see only what is revealed |
+| 🤖 **AI agents** | Every feature is an **MCP tool** too: agents and people work on the same live workspace |
+| 🌍 **Languages** | English and Spanish, ready for more |
 
-1.  **Clone the Repository**:
-    ```bash
-    git clone <repository_url>
-    cd <repository_name>
-    ```
+## 🚀 Getting started
 
-2.  **Set Up Environment Variables**:
-    To use the AI image generation feature, you need a Google Gemini API key. Create a file named `.env` in the project root and add your key:
-    ```
-    API_KEY=your_google_gemini_api_key_here
-    ```
-    *Note: A local web server cannot access `.env` files. In a real deployment (e.g., with Vite or Create React App), this would be handled by the build tool. For simple local testing, you might need to temporarily hardcode the key in `geminiService.ts` or run a more advanced dev server.*
-
-3.  **Run a Local Server**:
-    Since the app uses ES modules, you need to serve the files over HTTP. The simplest way is with Python or a VS Code extension.
-
-    *Using Python*:
-    ```bash
-    python -m http.server
-    ```
-    Now, open your browser to `http://localhost:8000`.
-
-    *Using VS Code*:
-    Install the **Live Server** extension, right-click `index.html`, and choose "Open with Live Server".
-
-## How to Use the Application
-
-1.  **Start a Project**: The app loads with a default map and a preview of the hexagonal grid.
-2.  **Configure the Grid**: Use the "Hexagon Size" slider below the preview to find the perfect tile size for your map. The preview updates in real-time.
-3.  **Generate the Map**: Click the "Build Hex Map" button. You will be taken to the main editor.
-4.  **Explore**:
-    - **Hover** over tiles to see the 3D zoom effect.
-    - Use the **mouse wheel** to zoom in and out of the entire map.
-    - Hold **Shift and drag** with the mouse to pan the view.
-5.  **Annotate**:
-    - **Click** on any hexagon to open the Annotation Modal for that tile.
-    - Click **"Add Annotation"**, choose a category, add notes, and save.
-    - You can add multiple annotations to the same tile (up to one of each category).
-    - **Edit** or **Delete** existing annotations from the list view in the modal.
-6.  **Adjust Controls**: Use the "Hover Zoom" slider in the left-hand panel to change the magnification intensity.
-7.  **Export**: When you're done, click the "Export Map" button. This takes you to a new view where you can:
-    - Download the complete project as a **`.json`** file.
-    - Export the final map view as a **`.png`** image.
-
-## Project Structure
-
-The project is organized to separate concerns, making it clean, maintainable, and ready for future expansion.
-
-```
-/
-├── public/
-│   ├── map.png           # Default map image loaded on startup
-│   └── favicon.svg       # Application icon
-├── src/
-│   ├── components/
-│   │   ├── ImageSetup.tsx    # View for creating a map (AI gen, upload, JSON load) and configuring the hex grid with a live preview.
-│   │   ├── MapEditor.tsx     # Core interactive map editor view. Manages canvas drawing, zoom/pan state, and user interactions.
-│   │   ├── ExportView.tsx    # Final view for downloading the map as JSON or PNG.
-│   │   └── icons/index.tsx   # A library of reusable SVG icon components for a consistent UI.
-│   ├── services/
-│   │   ├── geminiService.ts  # Handles all communication with the Google Gemini API for image generation.
-│   │   └── mapService.ts     # The application's engine. Contains all core logic for hexagonal grid math, high-performance canvas drawing, hover/annotation effects, hit detection, and export-to-file logic.
-│   ├── App.tsx             # The root React component. Manages the overall application state (current view, map data) and orchestrates the flow between the Setup, Editor, and Export views.
-│   ├── constants.ts        # Stores global, static configuration data like default values, the default map URL, and styles for annotation categories.
-│   ├── index.tsx           # The entry point for the React application, responsible for mounting the App component to the DOM.
-│   └── types.ts            # Defines all shared TypeScript interfaces (MapData, Hex, Annotation) and enums (View, AnnotationCategory) to ensure type safety across the project.
-├── index.html              # The main HTML file. Includes the Tailwind CSS CDN and sets up the import map for browser-native ESM module loading.
-├── metadata.json           # Application metadata for hosting platforms.
-└── README.md               # This file.
+```bash
+npm install
+npm run dev          # http://localhost:3000  (web app + MCP endpoint)
 ```
 
-## Sequence Diagrams
+Requirements: Node.js 20 or newer. AI features (AI map, dialogue script, GIFs, voice) need `GEMINI_API_KEY` in the server environment. Everything else works without a key.
 
-These diagrams illustrate the primary user flows within the application.
+| Script | What it does |
+| --- | --- |
+| `npm run dev` | Web app, API and MCP endpoint on port 3000 |
+| `npm run mcp` | MCP server over stdio (bridges to `npm run dev` if it is running) |
+| `npm run lint` | Type check (`tsc --noEmit`) |
+| `npm run build` | Production build of the web app |
+| `npm run i18n:check` | Lists the interface texts a language is missing |
 
-### 1. Map Creation Flow
+---
+
+## 🗺️ Map
+
+Pick an image (procedural, AI or upload), tune the hex grid, and start placing **events**. Click a hex to open the **Selected hex** panel, paint **regions**, filter events and switch **layers**. The bar at the bottom is the timeline: **All turns / By turn**, play and pause.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/after-01-setup.webp" alt="Setup"><br><sub><b>Setup</b>: procedural, AI or uploaded image with a live grid preview</sub></td>
+<td width="50%"><img src="docs/screenshots/after-03-selected-hex.webp" alt="Selected hex"><br><sub><b>Selected hex</b>: its events, region and quick actions</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/after-05-layers-menu.webp" alt="Layers"><br><sub><b>Layers</b>: grid, coordinates, regions, links, story path</sub></td>
+<td><img src="docs/screenshots/after-09-delete-toast-undo.webp" alt="Undo"><br><sub>Every deletion can be <b>undone</b>; the history is shared with agents</sub></td>
+</tr>
+</table>
+
+## 🕰️ Timeline and Story flow
+
+**Schedule** shows events per turn; **Story flow** shows how the story threads run, **merge** and **split** on decisions. Each thread is a lane, each column a turn, each arrow a follow-up with the choice that leads to it.
+
+![Story flow](docs/screenshots/roles-07-story-flow.webp)
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/fork-09-create-follow-up.webp" alt="Create and link follow-up"><br><sub><b>Create and link follow-up</b>: the next event, same hex and thread, already linked</sub></td>
+<td width="50%"><img src="docs/screenshots/fork-10-alert-follow-up-order.webp" alt="Alerts"><br><sub><b>Alerts</b>: overloads, stacked hexes, and follow-ups scheduled before their cause</sub></td>
+</tr>
+</table>
+
+<details>
+<summary><b>Copy as Mermaid</b>: the same diagram as text (click to see the example campaign)</summary>
 
 ```mermaid
-sequenceDiagram
-    participant User
-    participant ImageSetup
-    participant App
-    participant mapService
-
-    User->>ImageSetup: Interacts with UI (uploads image, changes hex size slider)
-    ImageSetup->>mapService: calls drawHexGridPreview()
-    mapService-->>ImageSetup: Renders image with hex grid overlay on canvas
-    User->>ImageSetup: Clicks "Build Hex Map"
-    ImageSetup->>App: Calls onMapCreate(image, hexSize)
-    App->>mapService: Calls generateHexGrid(width, height, hexSize)
-    mapService-->>App: Returns array of Hex objects
-    App->>App: Creates MapData object and sets state
-    App->>App: Switches view to 'Editor'
-    App-->>User: Renders the <MapEditor> component
+flowchart LR
+  subgraph lane0["Prophecy"]
+    e1["Old Shrine<br/><small>Turn 1</small>"]
+    e10["Eclipse Rite<br/><small>Turn 8</small>"]
+  end
+  subgraph lane1["Smugglers"]
+    e3["Supply Convoy<br/><small>Turn 1</small>"]
+    e6["Smugglers' Deal<br/><small>Turn 3</small>"]
+    e9["Night Escape over the Bridge<br/><small>Turn 6</small>"]
+  end
+  subgraph lane2["The siege"]
+    e4["Goblin Ambush<br/><small>Turn 2</small>"]
+    e5["Beacon Lit<br/><small>Turn 3</small>"]
+    e7{{"Council of War<br/><small>Turn 5</small>"}}
+    e8["Last Stand at the Gate<br/><small>Turn 6</small>"]
+  end
+  e4 --> e5
+  e5 --> e7
+  e3 --> e6
+  e6 -- "The key is on the table" --> e7
+  e1 -- "The priest speaks" --> e7
+  e7 -- "Hold the walls" --> e8
+  e7 -- "Flee by night" --> e9
+  e8 --> e10
+  e9 --> e10
+  style e7 stroke-width:3px
+  style e10 stroke-width:3px
 ```
 
-### 2. Annotation Flow
+Agents get it from `get_story_flow` (`format: "mermaid"`) or `export_map` (`story_flow_mermaid`).
+</details>
+
+## 📖 Story: beats, cast and chapters
+
+Play the dialogue beats in order, edit lines with voice and GIFs, give every cast member a **character sheet** and an **inventory**, and write the story itself in **Chapters**.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/fork-05-chapters-read.webp" alt="Chapters"><br><sub><b>Chapters</b>: numbered chapters and scenes; links become buttons</sub></td>
+<td width="50%"><img src="docs/screenshots/fork-06-chapters-write-link.webp" alt="Insert link"><br><sub><b>Insert link</b> to any event, cast member, item, rule, region or chapter</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/fork-08-character-sheet.webp" alt="Character sheet"><br><sub><b>Character sheet</b>: level, health, strength, dexterity, cunning, base die; inventory with value</sub></td>
+<td><img src="docs/screenshots/after-07-story-workspace.webp" alt="Story play"><br><sub><b>Play</b>: the story beats in order, with GIFs and audio</sub></td>
+</tr>
+</table>
+
+Chapter text is plain text with links written as `@[name](kind:id)`, never HTML. Links to deleted things show up as **broken links**.
+
+## 📦 Compendium
+
+**Items** (equipment, consumables, artefacts) with image, price, minimum level, tags and the rules that apply. **Rules** with categories, examples and images, split into **active** and **inactive**. **Load starter rules** adds 125 generic rules in 12 categories without touching yours.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/fork-01-compendium-items.webp" alt="Items"><br><sub><b>Items</b>: tags, prices and who carries each one</sub></td>
+<td width="50%"><img src="docs/screenshots/fork-03-compendium-rules.webp" alt="Rules"><br><sub><b>Rules</b>: the rule book, active and inactive</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/fork-02-item-editor.webp" alt="Item editor"><br><sub>Item editor: tags, rules, carried by, mentioned in</sub></td>
+<td><img src="docs/screenshots/fork-04-rule-editor.webp" alt="Rule editor"><br><sub>Rule editor: categories, examples, reference images</sub></td>
+</tr>
+</table>
+
+## 🎲 Game Master and players
 
 ```mermaid
-sequenceDiagram
-    participant User
-    participant MapEditor
-    participant AnnotationModal
-    participant mapService
-
-    User->>MapEditor: Clicks on a hexagon on the canvas
-    MapEditor->>mapService: findHexAt(mouseCoords)
-    mapService-->>MapEditor: Returns the clicked Hex object
-    MapEditor->>MapEditor: Sets 'activeHex' state, triggering modal
-    MapEditor-->>AnnotationModal: Renders with annotations for activeHex
-    User->>AnnotationModal: Fills form and clicks "Save"
-    AnnotationModal->>MapEditor: Calls onSave(annotationData)
-    MapEditor->>MapEditor: Updates 'mapData' state with new annotation
-    MapEditor-->>User: Re-renders canvas with new annotation icon
+flowchart LR
+  GM["🧙 Game Master<br/><small>browser on the server<br/>or Game Master key</small>"]
+  AG["🤖 AI agent<br/><small>MCP: /mcp or stdio</small>"]
+  S[("⬢ Hex Map Creator server<br/><small>live workspace · shared undo<br/>turn playback</small>")]
+  F{{"🛡️ Player filter<br/><small>services/playerView.ts</small>"}}
+  P1["🎲 Player<br/><small>room code</small>"]
+  P2["🎲 Player's agent<br/><small>/mcp/player</small>"]
+  GM <--> S
+  AG <--> S
+  S --> F
+  F --> P1
+  F --> P2
 ```
 
-### 3. Export Flow
+The Game Master builds the map and **sets the turn for everyone**. Players join with the **room code** and get a read-only map on the Game Master's turn: no events or regions **Hidden from players**, no dialogues, cast, items or chapters, and only the **active** rules. The server filters what it sends, so hidden things never reach a player's device.
 
-```mermaid
-sequenceDiagram
-    participant User
-    participant MapEditor
-    participant ExportView
-    participant mapService
+<table>
+<tr>
+<th width="50%">Game Master, turn 3</th>
+<th width="50%">Player, same turn</th>
+</tr>
+<tr>
+<td><img src="docs/screenshots/roles-01-gm-map-turn3.webp" alt="Game Master"></td>
+<td><img src="docs/screenshots/roles-03-player-map-turn3.webp" alt="Player"></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/roles-05-gm-preview-as-player.webp" alt="Preview as player"><br><sub><b>Preview as player</b>: see exactly what the table sees</sub></td>
+<td><img src="docs/screenshots/roles-04-player-map-turn5.webp" alt="Player on turn 5"><br><sub>The GM moves to turn 5: the <i>Council of War</i> appears for everyone</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/roles-06-gm-room-dialog.webp" alt="Game session"><br><sub><b>Game session</b>: room code, invite link, players, New room code</sub></td>
+<td><img src="docs/screenshots/fork-12-player-rules.webp" alt="Rules in play"><br><sub><b>Rules in play</b>: players read the active rules</sub></td>
+</tr>
+</table>
 
-    User->>MapEditor: Clicks "Export Map" button
-    MapEditor->>App: Calls onExport() to switch view
-    App-->>ExportView: Renders the Export View
-    User->>ExportView: Clicks "Download .png"
-    ExportView->>mapService: Calls downloadPng(mapData)
-    mapService->>mapService: Creates offscreen canvas, draws full map, generates data URL
-    mapService-->>User: Triggers browser file download
+<details>
+<summary><b>How a session works</b></summary>
+
+1. Start the server (`npm run dev`). The console prints the **room code** and the **Game Master key**. Open the app on that computer: you are the Game Master.
+2. Click the room code to open **Game session**: copy the code or an invite link (`http://<server>:3000/?room=CODE`), see who is connected, remove a player, create a **New room code** (everybody must join again) or **Preview as player**.
+3. Players open the link, enter the room code and their name. While no map is open they see a waiting screen.
+4. Mark story-critical events and regions as **Hidden from players**. Playback runs on the server, so every screen moves through turns together.
+5. To be Game Master from another device, enter the Game Master key there (also shown in **Game session**). Set `HEXMAP_GM_KEY` to choose a fixed key.
+
+| Join screen | Waiting for the Game Master | New room code |
+| --- | --- | --- |
+| ![Join](docs/screenshots/roles-02-join-screen.webp) | ![Waiting](docs/screenshots/roles-12-player-waiting.webp) | ![Kicked](docs/screenshots/roles-13-player-kicked.webp) |
+
+Players' agents use a read-only endpoint, `POST /mcp/player?token=<token>` (token from `POST /api/table/join`), with `get_table_state`, `list_visible_events`, `inspect_hex` and `list_rules`. The full `/mcp` endpoint is for the Game Master only; from another device it needs the key in `X-GM-Key` or as a Bearer token.
+</details>
+
+## 🤖 AI agents (MCP)
+
+**Everything a person can do in the browser, an agent can do through MCP**, and both see each other's changes live. While an agent works, the header shows **Agent active**. The rule and the full capability ↔ tool matrix are in [AGENTS.md](AGENTS.md).
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/after-13-agent-driven.webp" alt="Agent driving the app"><br><sub>An agent moves the camera and creates an event; the browser follows live</sub></td>
+<td width="50%"><img src="docs/screenshots/after-10-event-form-from-mcp.webp" alt="Dialog opened by an agent"><br><sub>Agents open dialogs, switch workspaces and select hexes</sub></td>
+</tr>
+</table>
+
+```json
+{
+  "mcpServers": {
+    "hex-map-creator": { "command": "npm", "args": ["run", "mcp"], "cwd": "/path/to/HexGames" }
+  }
+}
 ```
 
-## Expo Go Integration Guide
+Or Streamable HTTP at `POST http://localhost:3000/mcp`.
 
-This application was designed to be portable. Here’s a detailed guide on how to integrate the core logic into an Expo Go project.
+| Area | Tools |
+| --- | --- |
+| Navigation and UI | `navigate`, `select_hex`, `set_active_tool`, `set_layer_visibility`, `set_event_filters`, `set_timeline_filters`, `set_compendium_filters`, `control_viewport`, `open_event_editor`, `set_language` |
+| Map and events | `create_map`, `create_procedural_map`, `generate_ai_map`, `import_map_json`, `create_event` (`followUpOf`), `update_event`, `link_events`, `create_region`… |
+| Timeline | `set_active_turn`, `control_playback`, `get_story_flow`, `get_coordination_alerts`, `create_milestone`… |
+| Story | `set_event_dialogue`, `add_dialogue_line`, `generate_ai_dialogue`, `create_character`, `change_inventory`, `list_chapters`, `create_chapter`, `move_chapter`, `set_story_summary`… |
+| Compendium | `list_items`, `create_item`, `manage_item_tags`, `list_rules`, `create_rule`, `manage_rule_categories`, `load_starter_rules`… |
+| Table | `get_session`, `rotate_room_code`, `remove_player`, `get_player_view` |
+| History and output | `undo`, `redo`, `get_workspace_state`, `export_map` (JSON, PNG, Markdown, CSV, dialogues, story, Compendium, Mermaid), `hexmap://workspace/*` resources |
 
-### 1. Component & API Mapping
+## 🌍 Languages
 
-| Web Feature                | Web Implementation      | Expo Go Equivalent(s)                                   |
-| -------------------------- | ----------------------- | ------------------------------------------------------- |
-| Rendering                  | HTML5 Canvas API        | `react-native-svg`                                      |
-| Image Upload               | `<input type="file">`   | `expo-image-picker`                                     |
-| File Export                | `<a>` tag download      | `expo-file-system` + `expo-sharing`                     |
-| Component-to-Image         | `canvas.toDataURL()`    | `react-native-view-shot`                                |
-| User Gestures (Pan/Zoom)   | DOM Mouse Events        | `react-native-gesture-handler` (PanGestureHandler, etc.)|
-| Styling                    | Tailwind CSS            | StyleSheet API or framework like NativeWind             |
+English and Spanish. The Game Master's language applies to every Game Master screen (and agents can set it with `set_language`); each player chooses their own; **Auto** follows the browser.
 
-### 2. Step-by-Step Migration Strategy
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/fork-14-chapters-es.webp" alt="Capítulos"></td>
+<td width="50%"><img src="docs/screenshots/roles-08-story-flow-es.webp" alt="Flujo de historia"></td>
+</tr>
+</table>
 
-1.  **Setup Expo Project**:
-    ```bash
-    npx create-expo-app MobileHexMap --template blank-ts
-    cd MobileHexMap
-    ```
+To add a language: copy `i18n/es.ts` to `i18n/<code>.ts`, translate the values (keep the `{placeholders}`), register it in `LOCALES` in `i18n/index.ts`, and run `npm run i18n:check` until nothing is missing.
 
-2.  **Install Dependencies**:
-    ```bash
-    npx expo install react-native-svg expo-image-picker expo-file-system expo-sharing react-native-view-shot react-native-gesture-handler
-    ```
+---
 
-3.  **Migrate Source Code**: Copy the `src/components`, `src/services`, `src/types.ts`, and `src/constants.ts` from the web project into your Expo project. Adjust import paths as needed.
+<details>
+<summary><b>⌨️ Keyboard shortcuts</b></summary>
 
-4.  **Adapt Services (`mapService.ts`)**:
-    The drawing functions must be rewritten to return JSX instead of drawing to a canvas. `generateHexGrid` can be reused as-is.
+| Keys | Action |
+| --- | --- |
+| `1` `2` `3` | Select · Pan · Measure tool |
+| Space + drag, middle mouse, Shift + drag | Pan |
+| Wheel, `+` `−` `0` | Zoom, fit map |
+| Arrow keys / Enter (canvas focused) | Move the selected hex / open its events |
+| `[` `]`, `P`, `A` | Previous/next turn, play/pause, all turns |
+| Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
+| `?` | Shortcuts help |
+</details>
 
-    *Example: Creating a single SVG Hex Tile component*:
-    ```tsx
-    // New file: components/HexTile.tsx
-    import React from 'react';
-    import { G, Polygon, ClipPath, Image as SvgImage } from 'react-native-svg';
-    import { Hex } from '../types';
+<details>
+<summary><b>🕰️ Before and after the usability pass</b></summary>
 
-    interface HexTileProps {
-      hex: Hex;
-      imageUri: string;
-      // ... other props
-    }
+Before, the tools lived in stacked modals:
 
-    const HexTile: React.FC<HexTileProps> = ({ hex, imageUri }) => {
-      const points = hex.vertices.map(p => `${p.x},${p.y}`).join(' ');
-      const clipId = `clip-${hex.id.replace(',', '-')}`;
+| Setup | Editor | Coordinator modal | Modal over a modal |
+| --- | --- | --- | --- |
+| ![Setup before](docs/screenshots/before-01-setup.webp) | ![Editor before](docs/screenshots/before-02-editor.webp) | ![Coordinator modal before](docs/screenshots/before-05-coordinator-modal.webp) | ![Modal over modal before](docs/screenshots/before-07-modal-over-modal.webp) |
 
-      return (
-        <G x={hex.center.x} y={hex.center.y}>
-            <ClipPath id={clipId}>
-                <Polygon points={points} transform={`translate(${-hex.center.x}, ${-hex.center.y})`} />
-            </ClipPath>
-            <SvgImage
-                href={{ uri: imageUri }}
-                x={0}
-                y={0}
-                width={...} // imageWidth
-                height={...} // imageHeight
-                preserveAspectRatio="xMidYMid slice"
-                clipPath={`url(#${clipId})`}
-                transform={`translate(${-hex.center.x}, ${-hex.center.y})`}
-            />
-            <Polygon
-                points={points}
-                fill="none"
-                stroke="rgba(255, 255, 255, 0.2)"
-                strokeWidth="1"
-                transform={`translate(${-hex.center.x}, ${-hex.center.y})`}
-            />
-        </G>
-      );
-    };
-    ```
+After: workspaces in one header, a **Selected hex** panel, filters, toasts with **Undo**, keyboard shortcuts:
 
-5.  **Adapt Components (`MapEditor.tsx`)**:
-    - Replace `<canvas>` with `<Svg>` from `react-native-svg`.
-    - Inside the `<Svg>`, map over `mapData.hexes` and render your new `<HexTile>` component for each.
-    - Wrap the `<Svg>` with gesture handlers from `react-native-gesture-handler` to manage pan and zoom state, which would then be applied to the `<Svg>`'s `viewBox` prop.
+| | |
+| --- | --- |
+| ![Map](docs/screenshots/after-02-editor.webp) | ![Filters](docs/screenshots/after-04-filters.webp) |
+| ![Timeline](docs/screenshots/after-06-timeline-workspace.webp) | ![Cast](docs/screenshots/after-08-story-cast.webp) |
+| ![New map confirmation](docs/screenshots/after-11-new-map-confirm.webp) | ![Keyboard shortcuts](docs/screenshots/after-12-shortcuts.webp) |
+| ![Narrow screen](docs/screenshots/after-14-narrow-screen.webp) | ![PNG exported by an agent](docs/screenshots/after-15-mcp-png-export.webp) |
+</details>
 
-6.  **Adapt Image Upload (`ImageSetup.tsx`)**:
-    - Replace the upload button's logic with `expo-image-picker`.
-    ```tsx
-    import * as ImagePicker from 'expo-image-picker';
+<details>
+<summary><b>🧩 Project structure</b></summary>
 
-    const handleImageUpload = async () => {
-      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (status !== 'granted') {
-        alert('Permission to access photos is required!');
-        return;
-      }
+```
+Root.tsx                     Who is using this browser: Game Master, player, or join screen
+App.tsx                      Game Master app: header navigation, live sync (SSE), toasts, undo/redo, autosave
+i18n/                        t(), language list, dictionaries (es.ts)
+data/starterRules.ts         Starter rule book (loaded on demand)
+components/
+  PlayerApp.tsx              Player app: read-only map that follows the Game Master's turn
+  session.tsx                Join screen, room button, Game session dialog, language menu
+  ImageSetup.tsx             Setup: procedural / AI / upload, grid preview
+  MapEditor.tsx              Map workspace + hosts Timeline and Story workspaces
+  CoordinatorConsole.tsx     Timeline workspace
+  StoryFlow.tsx              Timeline › Story flow (swimlane diagram)
+  DialogueStudioModal.tsx    Story workspace (Play / Edit / Cast / Chapters)
+  ChaptersPanel.tsx          Story › Chapters (tree, editor, links)
+  CharacterManager.tsx       Cast list and form (character sheet, inventory, gallery)
+  CompendiumView.tsx         Compendium workspace (Items, Rules)
+  EventFormModal.tsx         Event dialog (list / add / edit, create and link follow-up)
+  ExportView.tsx             Export workspace
+  ImageField.tsx             Image / gallery fields (URL or upload)
+  ui.tsx                     Modal, confirm dialog, toasts, tabs, shortcuts help
+services/
+  hexCore.ts                 Isomorphic domain logic (hex math, turns, alerts, exports)
+  proceduralCore.ts          Isomorphic procedural terrain
+  uiState.ts                 Shared UI state merge rule
+  storyFlow.ts               Story flow model + Mermaid export
+  storyChapters.ts           Chapter tree, links (@[name](kind:id)), story Markdown
+  compendium.ts              Items, tags, rules, categories, inventories, Compendium Markdown
+  playerView.ts              What players may see
+  sessionClient.ts           Game Master key / player seat in the browser
+  mapService.ts              Canvas rendering and downloads (browser)
+server/
+  workspaceStore.ts          Live workspace, SSE broadcast, shared undo/redo history, turn playback
+  sessionStore.ts            Room code, players, Game Master key
+  uiStateSchema.ts           zod schemas for the shared UI state
+  imageRendering.ts          Server-side procedural maps and PNG export (resvg)
+  ai*Generator.ts            Gemini integrations
+mcp/
+  createMcpServer.ts         MCP tools, resources and prompts (Game Master)
+  compendiumTools.ts         Compendium, inventory and chapter tools
+  createPlayerMcpServer.ts   Read-only player tools (/mcp/player)
+  stdio.ts                   Stdio transport + bridge to the HTTP workspace
+scripts/i18n-check.mjs       Missing-translation check
+server.ts                    Express server: web app, /api/workspace, /api/session, /api/table, /mcp, /mcp/player
+```
+</details>
 
-      let result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        quality: 1,
-      });
-
-      if (!result.canceled) {
-        const imageSrc = result.assets[0].uri;
-        // Now use this URI for the map creation process
-      }
-    };
-    ```
-
-7.  **Adapt Exporting (`ExportView.tsx`)**:
-    - Wrap your `<Svg>` map view in `<ViewShot>`.
-    - Use `expo-file-system` to save the captured image URI or JSON string to a local file.
-    - Use `expo-sharing` to open the native share dialog with the local file URI.
-
-### 3. Challenges & Considerations
-
--   **Performance**: Rendering thousands of `<Svg>` nodes can be slow on mobile. Consider virtualization techniques (rendering only the visible hexes) for very large maps.
--   **Gesture Complexity**: Replicating the smooth, browser-based pan and zoom with `react-native-gesture-handler` requires careful state management.
--   **API Keys**: Never hardcode API keys. Use a library like `react-native-dotenv` to manage environment variables securely in your mobile build process.
+📱 Porting to a phone app? See the [Expo Go integration guide](docs/expo-go-integration.md).
 
 ## License
 
-This project is licensed under the MIT License. See the LICENSE file for details.
+This project is licensed under the MIT License.
