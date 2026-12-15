@@ -1,4 +1,5 @@
 import { Annotation, GameRule, MapData, PlayerTableState, Region, WorkspaceUIState } from '../types';
+import { encounterSummary, playingEncounter, visibleEncounters } from './encounters';
 import { isAnnotationActiveOnTurn } from './hexCore';
 
 /**
@@ -70,7 +71,7 @@ export function filterMapForPlayers(mapData: MapData, currentTurn: number): NonN
 
 export function buildPlayerTableState(
   mapData: MapData | null,
-  ui: Pick<WorkspaceUIState, 'currentTurn' | 'isPlaying'>,
+  ui: Pick<WorkspaceUIState, 'currentTurn' | 'isPlaying'> & Partial<Pick<WorkspaceUIState, 'activeEncounterId'>>,
   version: number,
   roomCode: string
 ): PlayerTableState {
@@ -78,11 +79,15 @@ export function buildPlayerTableState(
   const phase = mapData?.timeline?.milestones.find(
     (m) => currentTurn >= m.startTurn && currentTurn <= (m.endTurn ?? m.startTurn)
   );
+  const active = playingEncounter(mapData, ui);
+  const display = active && mapData ? { ...active.map, rules: mapData.rules, ruleCategories: mapData.ruleCategories } : mapData;
   return {
+    activeEncounterId: active?.id ?? null,
+    encounters: visibleEncounters(mapData, currentTurn).map(encounterSummary),
     version,
     hasMap: Boolean(mapData),
-    map: mapData ? filterMapForPlayers(mapData, currentTurn) : null,
-    imageKey: mapData ? imageKeyOf(mapData.image) : null,
+    map: display ? filterMapForPlayers(display, currentTurn) : null,
+    imageKey: display ? imageKeyOf(display.image) : null,
     currentTurn,
     isPlaying: ui.isPlaying,
     activePhase: phase?.title ?? null,

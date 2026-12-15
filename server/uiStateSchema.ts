@@ -71,6 +71,8 @@ export const WorkspaceUIStatePatchSchema = z.object({
   turnFilterEnabled: z.boolean().optional(),
   currentTurn: z.number().int().min(1).optional(),
   isPlaying: z.boolean().optional(),
+  previewEncounterId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/).nullable().optional(),
+  activeEncounterId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/).nullable().optional(),
   focusedHexId: z.string().nullable().optional(),
   focusedEventId: z.string().nullable().optional(),
   measureHexIds: z.tuple([z.string().nullable(), z.string().nullable()]).optional(),

@@ -1,0 +1,369 @@
+{
+  "name": "Dos caminos, una tripulación",
+  "source": "out/isla-preview-source.json",
+  "commands": [
+    {
+      "kind": "setup",
+      "pieces": [
+        {
+          "id": "whiskers",
+          "name": "Capitana Whiskers",
+          "side": "hero",
+          "hexId": "3,8",
+          "hp": 6,
+          "die": 6
+        },
+        {
+          "id": "bigotes",
+          "name": "Grumete Bigotes",
+          "side": "hero",
+          "hexId": "4,8",
+          "hp": 6,
+          "die": 6
+        },
+        {
+          "id": "vigia",
+          "name": "Vigía de Colmillos",
+          "side": "enemy",
+          "hexId": "5,5",
+          "hp": 2,
+          "die": 6
+        }
+      ]
+    },
+    {
+      "kind": "discover",
+      "hexId": "3,8"
+    },
+    {
+      "kind": "note",
+      "text": "Desembarco. La Capitana va al pozo; Bigotes bordea la selva por el sur."
+    },
+    {
+      "kind": "move",
+      "id": "whiskers",
+      "to": "3,7"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "bigotes",
+      "to": "5,8"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "whiskers",
+      "to": "4,6"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "bigotes",
+      "to": "6,8"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "whiskers",
+      "to": "5,6"
+    },
+    {
+      "kind": "discover",
+      "hexId": "5,6"
+    },
+    {
+      "kind": "grant",
+      "id": "whiskers",
+      "item": {
+        "id": "mapa-botella",
+        "name": "Mapa de la botella",
+        "qty": 1
+      }
+    },
+    {
+      "kind": "note",
+      "text": "La Capitana encuentra el mapa en una botella. La pista dice: buscad una concha tallada junto a la entrada de la cueva."
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "bigotes",
+      "to": "6,7"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "attack",
+      "id": "vigia",
+      "target": "whiskers",
+      "ifAlive": "vigia"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "attack",
+      "id": "whiskers",
+      "target": "vigia"
+    },
+    {
+      "kind": "retreat",
+      "id": "vigia",
+      "ifAlive": "vigia"
+    },
+    {
+      "kind": "note",
+      "text": "Cesa la pelea del pozo: el vigía ha caído o se retira si todavía sigue en pie. El paso queda libre."
+    },
+    {
+      "kind": "move",
+      "id": "whiskers",
+      "to": "6,6"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "bigotes",
+      "to": "7,7"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "whiskers",
+      "to": "7,6"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "bigotes",
+      "to": "8,7"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "whiskers",
+      "to": "7,5"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "bigotes",
+      "to": "9,7"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "whiskers",
+      "to": "8,5"
+    },
+    {
+      "kind": "discover",
+      "hexId": "8,5"
+    },
+    {
+      "kind": "note",
+      "text": "La Capitana cruza el puente. Bigotes toma el sendero de la ribera."
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "bigotes",
+      "to": "10,6"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "whiskers",
+      "to": "9,4"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "bigotes",
+      "to": "11,6"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "whiskers",
+      "to": "10,4"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "bigotes",
+      "to": "11,5"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "whiskers",
+      "to": "11,4"
+    },
+    {
+      "kind": "note",
+      "text": "Se reúnen ante la cueva: 11,4 y 11,5 son casillas adyacentes. Comparten la pista."
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "move",
+      "id": "bigotes",
+      "to": "12,4"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "place",
+      "prop": {
+        "id": "puerta-cueva",
+        "name": "Puerta de la gruta",
+        "type": "door",
+        "hexId": "11,3",
+        "hp": 2
+      }
+    },
+    {
+      "kind": "place",
+      "prop": {
+        "id": "cofre-rateril",
+        "name": "Cofre del tesoro rateril",
+        "type": "chest",
+        "hexId": "12,3",
+        "loot": [
+          {
+            "id": "brujula",
+            "name": "Brújula de latón",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "place",
+      "prop": {
+        "id": "concha-escondite",
+        "name": "Escondite de la concha tallada",
+        "type": "cache",
+        "hexId": "11,2",
+        "loot": [
+          {
+            "id": "ficha-concha",
+            "name": "Ficha de concha",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "kind": "note",
+      "text": "Una puerta trabada guarda la entrada. El dibujo de la concha señala un segundo escondite."
+    },
+    {
+      "kind": "interact",
+      "id": "whiskers",
+      "propId": "puerta-cueva",
+      "verb": "force",
+      "repeatUntil": "opened"
+    },
+    {
+      "kind": "move",
+      "id": "whiskers",
+      "to": "11,3"
+    },
+    {
+      "kind": "discover",
+      "hexId": "11,3"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "interact",
+      "id": "bigotes",
+      "propId": "cofre-rateril",
+      "verb": "open"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "interact",
+      "id": "whiskers",
+      "propId": "concha-escondite",
+      "verb": "search",
+      "repeatUntil": "found"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "interact",
+      "id": "bigotes",
+      "propId": "cofre-rateril",
+      "verb": "take"
+    },
+    {
+      "kind": "next"
+    },
+    {
+      "kind": "interact",
+      "id": "whiskers",
+      "propId": "concha-escondite",
+      "verb": "take"
+    },
+    {
+      "kind": "note",
+      "text": "La tripulación encuentra una brújula en el cofre y una ficha de concha en el escondite."
+    },
+    {
+      "kind": "finish",
+      "text": "La tripulación se reúne, abre la gruta y recupera el tesoro y la ficha de concha."
+    }
+  ],
+  "requiresInteractions": true
+}

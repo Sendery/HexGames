@@ -1,4 +1,7 @@
 import React, { useRef, useEffect, useState } from 'react';
+import AdventureQr from './AdventureQr';
+import ProjectionControl from './ProjectionControl';
+import PlayPair from './PlayPair';
 import { AnnotationCategory, MapData } from '../types';
 import {
   downloadCsvSchedule,
@@ -38,10 +41,11 @@ const downloadMarkdown = (markdown: string, filename: string) => {
 
 interface ExportViewProps {
   mapData: MapData;
+  gmKey: string | null;
   onBackToEditor: () => void;
 }
 
-const ExportView: React.FC<ExportViewProps> = ({ mapData, onBackToEditor }) => {
+const ExportView: React.FC<ExportViewProps> = ({ mapData, gmKey, onBackToEditor }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [filename, setFilename] = useState<string>(() =>
     sanitizeFilename(mapData.name || 'hex-map')
@@ -302,6 +306,9 @@ const ExportView: React.FC<ExportViewProps> = ({ mapData, onBackToEditor }) => {
             </div>
           </div>
 
+          <AdventureQr mapData={mapData} gmKey={gmKey} />
+          <ProjectionControl mapData={mapData} gmKey={gmKey} />
+          <PlayPair gmKey={gmKey} />
           <div className="space-y-2.5 pt-4 border-t border-slate-800">
             <button
               type="button"

@@ -1,4 +1,11 @@
 import express from 'express';
+import { createHash } from 'node:crypto';
+import { audioProxy, mountAudioProxy } from './server/audioProxy';
+import { adventureRuleRevision, mountAdventureRules } from './server/adventureRules';
+import { mountTablePlay, tablePlay } from './server/tablePlay';
+import { mountProjection, projection } from './server/projection';
+import { readFileSync } from 'node:fs';
+import { mountAdventureImports } from './server/adventureImport';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -12,7 +19,9 @@ import {
 } from './server/aiDialogueGenerator';
 import { workspaceStore } from './server/workspaceStore';
 import { sessionStore } from './server/sessionStore';
-import { buildPlayerTableState } from './services/playerView';
+import { EncounterSelection, setEncounterSelection } from './mcp/encounterTools';
+import { playbackMap, visibleEncounters } from './services/encounters';
+import { buildPlayerTableState, filterMapForPlayers, imageKeyOf } from './services/playerView';
 import { createHexMapMcpServer } from './mcp/createMcpServer';
 import { createPlayerMcpServer } from './mcp/createPlayerMcpServer';
 import type { Request, Response, NextFunction } from 'express';
@@ -31,6 +40,7 @@ const WorkspaceSyncBodySchema = z.object({
   mapData: z.unknown().nullable().optional(),
   uiState: WorkspaceUIStatePatchSchema.optional(),
   source: z.enum(['ui', 'mcp']).optional(),
+  ruleSync: z.union([z.literal('preserve'), z.string().regex(/^[0-9a-f]{64}$/)]).optional(),
 });
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
@@ -54,6 +64,10 @@ function playerToken(req: Request): string | undefined {
   const query = typeof req.query.token === 'string' ? req.query.token : undefined;
   return (Array.isArray(header) ? header[0] : header) ?? query;
 }
+
+const workspacePayload = (snap: ReturnType<typeof workspaceStore.getSnapshot>) => ({
+  ...snap, rulesRevision: snap.mapData ? adventureRuleRevision(snap.mapData) : null,
+});
 
 const playerTableState = () => {
   const snap = workspaceStore.getSnapshot();
@@ -87,9 +101,69 @@ function geminiErrorStatus(message: string): number {
 async function startServer() {
   workspaceStore.playbackEnabled = true;
   const app = express();
-  app.use(express.json({ limit: '24mb' }));
+
   // Everything that reads the full workspace or changes it is for the Game Master only.
+
+  const rootMap = () => workspaceStore.getSnapshot().mapData;
+  const currentMap = () => { const {mapData,uiState} = workspaceStore.getSnapshot(); return playbackMap(mapData,uiState); };
+  const room = () => sessionStore.getRoomCode();
+  mountAudioProxy(app, (req) => {
+    const currentRoom = room();
+    tablePlay.updateScope(currentRoom, currentMap(), rootMap());
+    const gameKey = req.get('X-Play-Key');
+    if (gameKey && tablePlay.canPlay(gameKey)) {
+      return {room:currentRoom,access:createHash('sha256').update(gameKey).digest('hex')};
+    }
+    return sessionStore.isGmKey(req.get('X-GM-Key')) ? {room:currentRoom,access:'gm'} : null;
+  });
+  sessionStore.subscribe(() => audioProxy.prune(room()));
+  app.use(express.json({ limit: '24mb' }));
   app.use(['/api/gemini', '/api/workspace'], requireGm);
+  const projectionScope = () => room() + '/' + (rootMap()?.adventureId ?? '');
+  mountTablePlay(app, (req) => sessionStore.isGmKey(req.get('X-GM-Key')),
+    currentMap, room, rootMap);
+  workspaceStore.subscribe((snapshot) => {
+    tablePlay.updateScope(room(), playbackMap(snapshot.mapData,snapshot.uiState), snapshot.mapData);
+    tablePlay.observeScene(snapshot.uiState.currentTurn);
+  });
+  mountAdventureRules(app, (req) => {
+    tablePlay.updateScope(room(), currentMap(), rootMap());
+    return sessionStore.isGmKey(req.get('X-GM-Key')) || tablePlay.canPlay(req.get('X-Play-Key'));
+  });
+  app.post('/api/play/encounter', (req,res) => {
+    res.set('Cache-Control','no-store');
+    tablePlay.updateScope(room(), currentMap(), rootMap());
+    if (!sessionStore.isGmKey(req.get('X-GM-Key')) && !tablePlay.canPlay(req.get('X-Play-Key'))) {
+      res.status(403).json({ok:false,error:'Game Master pairing required.'});
+      return;
+    }
+    const selection=EncounterSelection.safeParse(req.body);
+    if (!selection.success || selection.data.mode !== 'play') {
+      res.status(400).json({ok:false,error:'Invalid live encounter selection.'});
+      return;
+    }
+    try {
+      const snap=setEncounterSelection(selection.data);
+      const board=playbackMap(snap.mapData,snap.uiState);
+      res.json({ok:true,state:tablePlay.status(board),activeEncounterId:board?.encounterId??null});
+    } catch (error) {
+      res.status(409).json({ok:false,error:error instanceof Error ? error.message : 'Encounter unavailable.'});
+    }
+  });
+  mountProjection(app, (req) => sessionStore.isGmKey(req.get('X-GM-Key')),
+    currentMap, projectionScope, room, rootMap);
+  workspaceStore.subscribe((snapshot) => {
+    const board=playbackMap(snapshot.mapData,snapshot.uiState);
+    projection.updateScope(projectionScope(), board);
+    projection.observeTurn(board, snapshot.uiState.currentTurn);
+  });
+  mountAdventureImports(app, (req) => sessionStore.isGmKey(req.get('X-GM-Key')), (map) => {
+    if (map.image !== '/map.png') return map;
+    try {
+      const data = readFileSync(path.join(path.dirname(__filename), 'public', 'map.png'));
+      return { ...map, image: 'data:image/png;base64,' + data.toString('base64') };
+    } catch { return map; }
+  });
 
   // =========================================================================
   // Game session: Game Master + players with a room code
@@ -145,12 +219,27 @@ async function startServer() {
     res.json(playerTableState());
   });
 
+  app.get('/api/table/encounter/:id', (req,res) => {
+    if (!sessionStore.getPlayer(playerToken(req))) { res.status(401).end(); return; }
+    const {mapData,uiState} = workspaceStore.getSnapshot();
+    const entry=visibleEncounters(mapData,uiState.currentTurn).find(e=>e.id===req.params.id);
+    if (!entry || !mapData) { res.status(404).end(); return; }
+    const board={...entry.map,rules:mapData.rules,ruleCategories:mapData.ruleCategories};
+    res.set('Cache-Control','no-store');
+    res.json({map:filterMapForPlayers(board,uiState.currentTurn),imageKey:imageKeyOf(board.image)});
+  });
+
   app.get('/api/table/image', (req, res) => {
     if (!sessionStore.getPlayer(playerToken(req))) {
       res.status(401).end();
       return;
     }
-    const image = workspaceStore.getSnapshot().mapData?.image;
+    const {mapData,uiState} = workspaceStore.getSnapshot();
+    const id = typeof req.query.encounter === 'string' ? req.query.encounter : undefined;
+    const board = id ? visibleEncounters(mapData,uiState.currentTurn).find(e=>e.id===id)?.map
+      : playbackMap(mapData,uiState);
+    const image = board?.image;
+    if (image && typeof req.query.k === 'string' && req.query.k !== imageKeyOf(image)) { res.status(404).end(); return; }
     if (!image) {
       res.status(404).end();
       return;
@@ -162,7 +251,7 @@ async function startServer() {
     }
     const [, mime, isBase64, payload] = match;
     res.setHeader('Content-Type', mime);
-    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.setHeader('Cache-Control', 'private, no-store');
     res.send(isBase64 ? Buffer.from(payload, 'base64') : Buffer.from(decodeURIComponent(payload), 'utf8'));
   });
 
@@ -314,7 +403,7 @@ async function startServer() {
   // Live Workspace Sync API (UI <-> MCP Server)
   // =========================================================================
   app.get('/api/workspace', (_req, res) => {
-    res.json(workspaceStore.getSnapshot());
+    res.json(workspacePayload(workspaceStore.getSnapshot()));
   });
 
   app.post('/api/workspace', (req, res) => {
@@ -327,9 +416,21 @@ async function startServer() {
       return;
     }
 
-    const { mapData, uiState, source = 'ui' } = parsed.data;
+    const { uiState, source = 'ui', ruleSync } = parsed.data;
+    let mapData = parsed.data.mapData as ReturnType<typeof workspaceStore.getSnapshot>['mapData'] | undefined;
     let snapshot = workspaceStore.getSnapshot();
 
+    if (mapData && snapshot.mapData && mapData.adventureId === snapshot.mapData.adventureId && ruleSync) {
+      const current = snapshot.mapData;
+      const revision = adventureRuleRevision(current);
+      if (ruleSync === 'preserve') {
+        mapData = { ...mapData, rules: current.rules, ruleCategories: current.ruleCategories };
+      } else if (ruleSync !== revision) {
+        res.status(409).json({ adventureId: current.adventureId, rulesRevision: revision,
+          rules: current.rules, ruleCategories: current.ruleCategories });
+        return;
+      }
+    }
     if (mapData !== undefined) {
       snapshot = workspaceStore.replaceFromSync(
         mapData as typeof snapshot.mapData,
@@ -344,6 +445,7 @@ async function startServer() {
       ok: true,
       version: snapshot.version,
       updatedAt: snapshot.updatedAt,
+      rulesRevision: snapshot.mapData ? adventureRuleRevision(snapshot.mapData) : null,
       source: snapshot.source,
     });
   });
@@ -372,7 +474,7 @@ async function startServer() {
     res.flushHeaders?.();
 
     const sendSnapshot = (snap: ReturnType<typeof workspaceStore.getSnapshot>) => {
-      res.write(`event: workspace\ndata: ${JSON.stringify(snap)}\n\n`);
+      res.write(`event: workspace\ndata: ${JSON.stringify(workspacePayload(snap))}\n\n`);
     };
 
     const sendSession = () => {

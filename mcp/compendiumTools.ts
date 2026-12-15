@@ -42,6 +42,8 @@ import { STARTER_RULES, STARTER_RULE_CATEGORIES } from '../data/starterRules';
  * Every mutation goes through workspaceStore.mutateMap (live in the browser, undoable).
  */
 
+import type { LiveMcpForward } from './liveMcpBridge';
+
 type OkJson = (payload: unknown) => { content: { type: 'text'; text: string }[] };
 
 const ImageUrlSchema = z
@@ -82,7 +84,7 @@ const ruleSummary = (r: { images: string[] } & Record<string, unknown>, withImag
   imageCount: r.images.length,
 });
 
-export function registerCompendiumAndChapterTools(server: McpServer, okJson: OkJson) {
+export function registerCompendiumAndChapterTools(server: McpServer, okJson: OkJson, forward?: LiveMcpForward) {
   const requireMap = () => workspaceStore.requireMap();
 
   // ======================================================================= Compendium UI
@@ -252,6 +254,7 @@ export function registerCompendiumAndChapterTools(server: McpServer, okJson: OkJ
       },
     },
     async ({ search = '', categoryId = '', status = 'all', includeImages = false }) => {
+      if (forward) return forward('list_rules', { search, categoryId, status, includeImages });
       const map = requireMap();
       const rules = filterRules(map.rules || [], { search, ruleCategoryId: categoryId, ruleStatus: status });
       return okJson({
@@ -271,6 +274,7 @@ export function registerCompendiumAndChapterTools(server: McpServer, okJson: OkJ
       inputSchema: RuleFieldsSchema,
     },
     async (args) => {
+      if (forward) return forward('create_rule', args);
       const holder: { rule?: unknown } = {};
       const snap = workspaceStore.mutateMap((current) => {
         const res = createRule(current, { ...args, description: args.description ?? '' });
@@ -289,6 +293,7 @@ export function registerCompendiumAndChapterTools(server: McpServer, okJson: OkJ
       inputSchema: { ruleId: z.string(), ...z.object(RuleFieldsSchema).partial().shape },
     },
     async ({ ruleId, ...patch }) => {
+      if (forward) return forward('update_rule', { ruleId, ...patch });
       const holder: { rule?: unknown } = {};
       const snap = workspaceStore.mutateMap((current) => {
         const res = updateRule(current, ruleId, patch);
@@ -307,6 +312,7 @@ export function registerCompendiumAndChapterTools(server: McpServer, okJson: OkJ
       inputSchema: { ruleId: z.string() },
     },
     async ({ ruleId }) => {
+      if (forward) return forward('delete_rule', { ruleId });
       const snap = workspaceStore.mutateMap((current) => deleteRule(current, ruleId));
       return okJson({ deleted: ruleId, version: snap.version });
     }
@@ -325,6 +331,7 @@ export function registerCompendiumAndChapterTools(server: McpServer, okJson: OkJ
       },
     },
     async ({ action, name, categoryId }) => {
+      if (forward) return forward('manage_rule_categories', { action, name, categoryId });
       const holder: { category?: unknown } = {};
       const snap = workspaceStore.mutateMap((current) => {
         if (action === 'add') {
@@ -352,6 +359,7 @@ export function registerCompendiumAndChapterTools(server: McpServer, okJson: OkJ
       inputSchema: {},
     },
     async () => {
+      if (forward) return forward('load_starter_rules', {});
       const holder = { rules: 0, categories: 0 };
       const snap = workspaceStore.mutateMap((current) => {
         const res = mergeStarterRules(current, { rules: STARTER_RULES, categories: STARTER_RULE_CATEGORIES });

@@ -145,6 +145,8 @@ export const DEFAULT_WORKSPACE_UI_STATE: WorkspaceUIState = {
   turnFilterEnabled: true,
   currentTurn: 1,
   isPlaying: false,
+  previewEncounterId: null,
+  activeEncounterId: null,
   focusedHexId: null,
   focusedEventId: null,
   measureHexIds: [null, null],
@@ -181,6 +183,8 @@ export const DEFAULT_WORKSPACE_UI_STATE: WorkspaceUIState = {
 /** UI state for a freshly opened map: keep view prefs (layers, filters), reset focus. */
 export const resetSessionUiState = (prev: WorkspaceUIState, view: View): WorkspaceUIState => ({
   ...prev,
+  previewEncounterId: null,
+  activeEncounterId: null,
   view,
   turnFilterEnabled: true,
   currentTurn: 1,

@@ -77,7 +77,13 @@ import {
   setInventory,
 } from '../services/compendium';
 import { generateStoryMarkdown } from '../services/storyChapters';
+import { registerEncounterTools } from './encounterTools';
+import { registerAdventureRuleTools } from './adventureRuleTools';
 import { registerCompendiumAndChapterTools } from './compendiumTools';
+import { registerProjectionTools } from './projectionTools';
+import { registerTablePlayTools } from './tablePlayTools';
+import { registerAudioTools } from './audioTools';
+import type { LiveMcpForward } from './liveMcpBridge';
 import { LOCALES } from '../i18n/index';
 import type { SessionInfo } from '../types';
 
@@ -253,7 +259,7 @@ function summarizeWorkspace(snapshot: WorkspaceSnapshot, includeImageDataUrl = f
   };
 }
 
-export function createHexMapMcpServer(): McpServer {
+export function createHexMapMcpServer(forward?: LiveMcpForward): McpServer {
   const server = new McpServer({
     name: 'hex-map-creator',
     version: '2.1.0',
@@ -2920,7 +2926,12 @@ export function createHexMapMcpServer(): McpServer {
     }
   );
 
-  registerCompendiumAndChapterTools(server, okJson);
+  registerCompendiumAndChapterTools(server, okJson, forward);
+  registerEncounterTools(server, forward);
+  registerAdventureRuleTools(server, forward);
+  registerProjectionTools(server, forward);
+  registerTablePlayTools(server, forward);
+  registerAudioTools(server, forward);
 
   // =========================================================================
   // 7. MCP RESOURCES & PROMPTS

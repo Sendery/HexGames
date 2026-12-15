@@ -3,6 +3,9 @@ import http from 'node:http';
 import { createHexMapMcpServer } from './createMcpServer';
 import { WorkspaceSnapshot, workspaceStore } from '../server/workspaceStore';
 import { sessionBridge } from '../server/sessionStore';
+import { createLiveMcpForward } from './liveMcpBridge';
+import { playbackMap } from '../services/encounters';
+import { projection } from '../server/projection';
 
 const PORT =
   process.env.NGINX_PORT && process.env.PORT === process.env.NGINX_PORT
@@ -112,7 +115,13 @@ async function main() {
   await pullInitialWorkspaceFromHttp();
   attachHttpBridge();
 
-  const server = createHexMapMcpServer();
+  // Only watch our own turns in standalone mode; HTTP owns the live room.
+  if (!bridgeActive) {
+    const snap=workspaceStore.getSnapshot();
+    projection.observeTurn(playbackMap(snap.mapData,snap.uiState), snap.uiState.currentTurn);
+    workspaceStore.subscribe(({ mapData, uiState }) => projection.observeTurn(playbackMap(mapData,uiState), uiState.currentTurn));
+  }
+  const server = createHexMapMcpServer(bridgeActive ? createLiveMcpForward(LOCAL_BASE_URL) : undefined);
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error('[hex-map-mcp] Stdio MCP transport ready.');

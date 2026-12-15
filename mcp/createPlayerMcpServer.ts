@@ -2,7 +2,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { workspaceStore } from '../server/workspaceStore';
 import { sessionStore } from '../server/sessionStore';
-import { buildPlayerTableState } from '../services/playerView';
+import { visibleEncounters } from '../services/encounters';
+import { buildPlayerTableState, filterMapForPlayers } from '../services/playerView';
 import { formatTurnActivation, getAnnotationLabel } from '../services/hexCore';
 import { filterRules } from '../services/compendium';
 
@@ -37,6 +38,8 @@ export function createPlayerMcpServer(token: string): McpServer {
       return ok({
         roomCode: state.roomCode,
         mapName: map.name,
+        activeEncounterId: state.activeEncounterId,
+        encounters: state.encounters,
         currentTurn: state.currentTurn,
         turnLabel,
         isPlaying: state.isPlaying,
@@ -55,6 +58,17 @@ export function createPlayerMcpServer(token: string): McpServer {
     }
   );
 
+  server.registerTool('inspect_encounter', {
+    description: 'Read the native grid and revealed events of a visible encounter without switching the table. Hidden or future encounters are not available.',
+    inputSchema: z.strictObject({encounterId:z.string().min(1).max(48)}),
+    annotations:{readOnlyHint:true},
+  }, ({encounterId}) => {
+    const {state} = table();
+    const snap = workspaceStore.getSnapshot();
+    const shown = visibleEncounters(snap.mapData, state.currentTurn).find(e => e.id === encounterId);
+    if (!shown) throw new Error('No visible encounter with that ID.');
+    return ok({id:shown.id,map:filterMapForPlayers(shown.map,state.currentTurn)});
+  });
   server.registerTool(
     'list_visible_events',
     {

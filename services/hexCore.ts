@@ -1,3 +1,4 @@
+import { readEncounters } from './encounters';
 import {
   Annotation,
   AnnotationCategory,
@@ -508,9 +509,13 @@ export const getNextLinearOrder = (mapData: MapData): number => {
   return maxOrder + 1;
 };
 
+export const newAdventureId = (): string => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, "0")).join("");
+
 export const hydrateMapData = (data: MapData): MapData => ({
+  adventureId: typeof data.adventureId === "string" && /^[0-9a-f]{32}$/.test(data.adventureId) ? data.adventureId : newAdventureId(),
   name: data.name || 'Untitled Realm',
   image: data.image,
+  encounters: readEncounters(data).map(entry => ({ ...entry, map: hydrateMapData(entry.map) })),
   hexes: data.hexes || [],
   regions: data.regions || [],
   characters: (data.characters || []).map((ch) => ({

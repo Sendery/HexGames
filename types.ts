@@ -220,7 +220,18 @@ export interface Region {
   hiddenFromPlayers?: boolean;
 }
 
+export interface Encounter {
+  id: string;
+  name: string;
+  anchorHexId: string;
+  unlockTurn: number;
+  map: Omit<MapData, 'encounters'>;
+}
+
 export interface MapData {
+  encounters?: Encounter[];
+  /** Stable identity shared by JSON exports and synchronized PyRats rulebooks. */
+  adventureId?: string;
   name?: string;
   image: string; // base64 data URL or asset URL
   hexes: Hex[];
@@ -335,6 +346,8 @@ export interface TimelineFilters {
 }
 
 export interface WorkspaceUIState {
+  previewEncounterId: string | null;
+  activeEncounterId: string | null;
   view: View;
   turnFilterEnabled: boolean;
   currentTurn: number;
@@ -404,10 +417,12 @@ export interface SessionInfo {
 
 /** What a player receives: only non-critical content, on the Game Master's turn. */
 export interface PlayerTableState {
+  activeEncounterId: string | null;
+  encounters: Pick<Encounter, 'id' | 'name' | 'anchorHexId' | 'unlockTurn'>[];
   version: number;
   hasMap: boolean;
   /** Map without the image (served separately) and filtered for players. */
-  map: Omit<MapData, 'image' | 'characters' | 'items' | 'itemTags' | 'chapters' | 'storySummary'> | null;
+  map: Omit<MapData, 'image' | 'characters' | 'items' | 'itemTags' | 'chapters' | 'storySummary' | 'encounters'> | null;
   imageKey: string | null;
   currentTurn: number;
   isPlaying: boolean;

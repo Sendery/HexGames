@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { EncounterBoard } from './EncounterPanel';
 import MapEditor from './MapEditor';
 import { LanguageMenu } from './session';
 import { Modal, Notify, Toast, ToastStack } from './ui';
@@ -44,6 +45,8 @@ const PlayerApp: React.FC<{
   const [localConfig, setLocalConfig] = useState<LocalConfig>({});
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [pickedEncounter,setPickedEncounter]=useState<string|null>(null);
+  const [preview,setPreview]=useState<{id:string;map:MapData}|null>(null);
   const lastTurnRef = useRef<number | null>(null);
 
   const dismissToast = useCallback((id: number) => setToasts((prev) => prev.filter((x) => x.id !== id)), []);
@@ -96,6 +99,22 @@ const PlayerApp: React.FC<{
     }
     lastTurnRef.current = table.currentTurn;
   }, [table, notify]);
+
+  const permitted = Boolean(pickedEncounter && table?.encounters?.some(e=>e.id===pickedEncounter));
+  useEffect(()=>{
+    if(!pickedEncounter || !permitted){setPreview(null);return;}
+    const ctrl=new AbortController();
+    const token=encodeURIComponent(credentials.token), id=encodeURIComponent(pickedEncounter);
+    fetch('/api/table/encounter/'+id+'?token='+token,{signal:ctrl.signal})
+      .then(async r=>{
+        if(!r.ok)throw Error('Could not open encounter');
+        const {map,imageKey}=await r.json();
+        if(ctrl.signal.aborted)return;
+        setPreview({id:pickedEncounter,map:{...map,image:'/api/table/image?encounter='+id+'&token='+token+'&k='+encodeURIComponent(imageKey)}});
+      })
+      .catch(()=>{if(!ctrl.signal.aborted){setPreview(null);setPickedEncounter(null);notify(t('Could not open this encounter.'),{tone:'warning'});}});
+    return ()=>ctrl.abort();
+  },[pickedEncounter,permitted,credentials.token,table?.currentTurn,table?.version,notify]);
 
   const mapData = useMemo<MapData | null>(() => {
     if (!table?.map || !table.imageKey) return null;
@@ -183,6 +202,11 @@ const PlayerApp: React.FC<{
         </div>
       </header>
 
+      {(table?.encounters?.length ?? 0)>0 && <section className="mx-auto w-full max-w-[1440px] px-4 pb-2 flex flex-wrap items-center gap-2" aria-label={t('Encounters')}>
+        <strong>{t('Encounters')}</strong>
+        {table!.encounters.map(e=><button type="button" className={'rounded-md border px-2 py-1 text-sm '+(localUi.focusedHexId===e.anchorHexId?'border-amber-400 bg-amber-900':'border-slate-600')}
+          key={e.id} onClick={()=>setPickedEncounter(e.id)}>{e.name} · {e.anchorHexId}</button>)}
+      </section>}
       <main className="w-full flex-grow flex items-start justify-center">
         {mapData ? (
           <MapEditor
@@ -207,6 +231,10 @@ const PlayerApp: React.FC<{
           </div>
         )}
       </main>
+      {permitted && preview && preview.id===pickedEncounter && <Modal title={preview.map.name || t('Encounters')} onClose={()=>setPickedEncounter(null)}>
+        <EncounterBoard map={preview.map}/>
+        <button type="button" className="mt-3 rounded border border-slate-600 px-2 py-1" onClick={()=>setPickedEncounter(null)}>{t('Follow the table')}</button>
+      </Modal>}
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
       {rulesOpen && table?.map && (
         <PlayerRules rules={table.map.rules ?? []} categories={table.map.ruleCategories ?? []} onClose={() => setRulesOpen(false)} />
