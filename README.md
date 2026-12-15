@@ -32,6 +32,24 @@
 | 🤖 **AI agents** | Every feature is an **MCP tool** too: agents and people work on the same live workspace |
 | 🌍 **Languages** | English and Spanish, ready for more |
 
+## PyRats: La Isla del Tesoro Rateril
+
+HexGames runs the table; PyRats is the Godot companion. The island overview links to four encounter boards, each with its own hex grid. The observer displays only revealed terrain and effects, while the mobile app keeps the adventure and rules together.
+
+| Observer preview | Simulated playtest |
+| :---: | :---: |
+| [![Fog of war around the landing and animated hex effects](docs/screenshots/pyrats/projection.jpg)](docs/screenshots/pyrats/projection-demo.mp4) | [![Captain Whiskers at the Well of Bottles during a simulated turn](docs/screenshots/pyrats/whiskers.jpg)](docs/screenshots/pyrats/whiskers-demo.mp4) |
+| [Watch the illustrated projection preview (MP4)](docs/screenshots/pyrats/projection-demo.mp4) | [Watch Captain Whiskers' annotated replay (MP4)](docs/screenshots/pyrats/whiskers-demo.mp4) |
+
+<table>
+<tr>
+<td width="50%" align="center"><img src="docs/screenshots/pyrats/river-loop.gif" width="360" alt="Animated river and bridge encounter"><br><sub>Ambient loop: the river under the bridge.</sub></td>
+<td width="50%" align="center"><img src="docs/screenshots/pyrats/overview-mobile.jpg" width="260" alt="PyRats mobile adventure screen showing the island and its four encounters"><br><sub>PyRats on Android emulator: overview and encounter selector.</sub></td>
+</tr>
+</table>
+
+The projection clip is a software preview, not a recording of the physical projector. The replay is reconstructed from a simulated game, not a recording of a live session. See the [encounter guide](docs/pyrats-encuentros.md) or the [companion app and full QA downloads](https://github.com/Sendery/PyRats/releases/tag/v1.3.0-qa) (private GitHub repository).
+
 ## 🚀 Getting started
 
 ```bash
