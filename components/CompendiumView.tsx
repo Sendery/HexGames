@@ -1,3 +1,4 @@
+import { PYRATS_CATEGORIES, PYRATS_RULES } from '../data/pyratsRules';
 import React, { useMemo, useState } from 'react';
 import { CompendiumFilters, CompendiumTab, GameItem, GameRule, MapData } from '../types';
 import { t } from '../i18n';
@@ -54,6 +55,7 @@ interface Props {
   /** Apply a change; returns false (and shows the error) when it was refused. */
   onApply: (change: (map: MapData) => MapData, message?: string) => boolean;
   onLoadStarterRules: () => void;
+  onLoadPyRatsRules: () => void;
   onConfirm: (request: ConfirmRequest) => void;
   onError: (message: string) => void;
   onOpenCharacter: (characterId: string) => void;
@@ -85,6 +87,7 @@ const CompendiumView: React.FC<Props> = ({
   filters: rawFilters,
   onUiChange,
   onLoadStarterRules,
+  onLoadPyRatsRules,
   onConfirm,
   onError,
   onOpenCharacter,
@@ -221,6 +224,12 @@ const CompendiumView: React.FC<Props> = ({
               title={t('Adds a generic rule book (movement, combat, magic, exploration…). Rules you already have are kept.')}
             >
               <BookMarkedIcon /> {t('Load starter rules')}
+            </button>
+          )}
+          {tab === 'rules' && (
+            <button type="button" onClick={onLoadPyRatsRules}
+              className="px-3 py-1.5 text-sm bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md">
+              {t('Load PyRats rules')}
             </button>
           )}
           <button
@@ -962,6 +971,10 @@ export const CompendiumWorkspace: React.FC<{
           return { map: r.map, result: r };
         }) &&
         notify(t('Starter rules loaded. Rules you already had were kept.'), { tone: 'success' })
+      }
+      onLoadPyRatsRules={() =>
+        plain(m => mergeStarterRules(m, { rules: PYRATS_RULES, categories: PYRATS_CATEGORIES }).map,
+          t('Starter rules loaded. Rules you already had were kept.'))
       }
       actions={{
         createItem: (input) => apply((m) => { const r = createItem(m, input); return { map: r.map, result: r.item }; }, t('Item "{name}" saved', { name: input.name })),

@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import ImageSetup, { SetupConfigPayload } from './components/ImageSetup';
+import EncounterPanel from './components/EncounterPanel';
 import MapEditor from './components/MapEditor';
 import ExportView from './components/ExportView';
 import { CompendiumWorkspace } from './components/CompendiumView';
@@ -14,6 +15,7 @@ import {
 import { LanguageMenu, RoomButton, SessionDialog } from './components/session';
 import { loadStoredLocale, setLocale, t } from './i18n';
 import { generateHexGrid, hydrateMapData } from './services/mapService';
+import { newAdventureId } from './services/hexCore';
 import { mergeUiState } from './services/uiState';
 import { gmFetch, gmUrl } from './services/sessionClient';
 import {
@@ -51,6 +53,7 @@ interface ServerWorkspaceSnapshot {
   mapData: MapData | null;
   uiState: WorkspaceUIState;
   history?: WorkspaceHistoryInfo;
+  rulesRevision?: string | null;
   lastAgentActivityAt?: string | null;
 }
 
@@ -62,7 +65,7 @@ const AGENT_ACTIVE_WINDOW_MS = 2 * 60 * 1000;
 /** Cheap fingerprint of the editable map content (ignores the large image string). */
 const mapSignature = (m: MapData | null) =>
   m
-    ? JSON.stringify([m.name, m.annotations, m.regions, m.characters, m.timeline, m.config, m.items, m.itemTags, m.rules, m.ruleCategories, m.chapters, m.storySummary, m.hexes.length, m.image.length])
+    ? JSON.stringify([m.adventureId, m.name, m.annotations, m.regions, m.characters, m.timeline, m.config, m.items, m.itemTags, m.rules, m.ruleCategories, m.chapters, m.storySummary, m.encounters?.map(e=>[e.id,e.name,e.anchorHexId,e.unlockTurn,e.map.annotations,e.map.hexes.length]), m.hexes.length, m.image.length])
     : 'none';
 
 // Labels are English source strings, translated at render time with t().
@@ -90,6 +93,7 @@ const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onD
   const view = uiState.view;
 
   const lastServerVersionRef = useRef<number>(0);
+  const rulesRevisionRef = useRef<string | null>(null);
   const hasReceivedInitialSseRef = useRef<boolean>(false);
   const isApplyingRemoteRef = useRef<boolean>(false);
   /** The map object the server already has (so we only upload real local edits). */
@@ -173,6 +177,7 @@ const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onD
         isApplyingRemoteRef.current = true;
         const nextMap = snap.mapData ? hydrateMapData(snap.mapData) : null;
         serverMapRef.current = nextMap;
+        rulesRevisionRef.current = snap.rulesRevision ?? null;
         setMapData(nextMap);
         setUiState(mergeUiState(DEFAULT_WORKSPACE_UI_STATE, snap.uiState ?? { view: nextMap ? View.Editor : View.Setup }));
         window.requestAnimationFrame(() => {
@@ -207,20 +212,37 @@ const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onD
 
     const send = async () => {
       pendingSyncRef.current = null;
-      const includeMap = mapData !== serverMapRef.current;
+      const base = serverMapRef.current;
+      const includeMap = mapData !== base;
+      const sameAdventure = Boolean(mapData && base && mapData.adventureId === base.adventureId);
+      const rulesEdited = Boolean(sameAdventure && (mapData?.rules !== base?.rules || mapData?.ruleCategories !== base?.ruleCategories));
+      const ruleSync = sameAdventure ? (rulesEdited ? rulesRevisionRef.current ?? undefined : 'preserve') : undefined;
       if (includeMap) serverMapRef.current = mapData;
       try {
         const res = await gmFetch('/api/workspace', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            ...(includeMap ? { mapData } : {}),
+            ...(includeMap ? { mapData, ruleSync } : {}),
             uiState,
             source: 'ui',
           }),
         });
+        if (res.status === 409) {
+          const conflict = (await res.json()) as Pick<MapData, 'adventureId' | 'rules' | 'ruleCategories'> & { rulesRevision: string };
+          const latest = mapDataRef.current;
+          if (latest && latest.adventureId === conflict.adventureId) {
+            rulesRevisionRef.current = conflict.rulesRevision;
+            setMapData({ ...latest, rules: conflict.rules, ruleCategories: conflict.ruleCategories });
+            notify(t('The rules changed in another client. Review the latest rules before saving again.'), { tone: 'warning' });
+          }
+          return;
+        }
         if (!res.ok) return;
-        const data = (await res.json()) as { version?: number };
+        const data = (await res.json()) as { version?: number; rulesRevision?: string | null };
+        if (typeof data.version === 'number' && data.version >= lastServerVersionRef.current) {
+          rulesRevisionRef.current = data.rulesRevision ?? null;
+        }
         if (typeof data.version === 'number') {
           lastServerVersionRef.current = Math.max(lastServerVersionRef.current, data.version);
         }
@@ -231,7 +253,7 @@ const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onD
     pendingSyncRef.current = send;
     const timer = window.setTimeout(send, 150);
     return () => window.clearTimeout(timer);
-  }, [mapData, uiState]);
+  }, [mapData, uiState, notify]);
 
   // ---------------------------------------------------------------------------
   // Autosave to this browser
@@ -364,6 +386,7 @@ const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onD
     const orientation = payload.config.orientation ?? DEFAULT_HEX_ORIENTATION;
     const hexGrid = generateHexGrid(width, height, payload.config.hexSize, orientation);
     setMapData({
+      adventureId: newAdventureId(),
       name: payload.name,
       image: payload.imageSrc,
       hexes: hexGrid,
@@ -530,6 +553,8 @@ const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onD
         </div>
       </header>
 
+      {mapData && view === View.Editor && !uiState.layers.previewPlayerView && <EncounterPanel map={mapData} ui={uiState}
+        onMap={setMapData} onUI={patchUi} report={(message)=>notify(message,{tone:'warning'})}/>}
       <main className="w-full flex-grow flex items-start justify-center">
         {!mapData || view === View.Setup ? (
           setupScreen
@@ -546,7 +571,7 @@ const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onD
             notify={notify}
           />
         ) : view === View.Export ? (
-          <ExportView mapData={mapData} onBackToEditor={() => navigate(View.Editor)} />
+          <ExportView mapData={mapData} gmKey={gmKey} onBackToEditor={() => navigate(View.Editor)} />
         ) : isWorkspaceView ? (
           <MapEditor
             mapData={mapData}

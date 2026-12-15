@@ -32,6 +32,24 @@
 | 🤖 **AI agents** | Every feature is an **MCP tool** too: agents and people work on the same live workspace |
 | 🌍 **Languages** | English and Spanish, ready for more |
 
+## PyRats: La Isla del Tesoro Rateril
+
+HexGames runs the table; PyRats is the Godot companion. The island overview links to four encounter boards, each with its own hex grid. The observer displays only revealed terrain and effects, while the mobile app keeps the adventure and rules together.
+
+| Observer preview | Simulated playtest |
+| :---: | :---: |
+| [![Fog of war around the landing and animated hex effects](docs/screenshots/pyrats/projection.jpg)](docs/screenshots/pyrats/projection-demo.mp4) | [![Captain Whiskers at the Well of Bottles during a simulated turn](docs/screenshots/pyrats/whiskers.jpg)](docs/screenshots/pyrats/whiskers-demo.mp4) |
+| [Watch the illustrated projection preview (MP4)](docs/screenshots/pyrats/projection-demo.mp4) | [Watch Captain Whiskers' annotated replay (MP4)](docs/screenshots/pyrats/whiskers-demo.mp4) |
+
+<table>
+<tr>
+<td width="50%" align="center"><img src="docs/screenshots/pyrats/river-loop.gif" width="360" alt="Animated river and bridge encounter"><br><sub>Ambient loop: the river under the bridge.</sub></td>
+<td width="50%" align="center"><img src="docs/screenshots/pyrats/overview-mobile.jpg" width="260" alt="PyRats mobile adventure screen showing the island and its four encounters"><br><sub>PyRats on Android emulator: overview and encounter selector.</sub></td>
+</tr>
+</table>
+
+The projection clip is a software preview, not a recording of the physical projector. The replay is reconstructed from a simulated game, not a recording of a live session. See the [encounter guide](docs/pyrats-encuentros.md) or the [companion app and full QA downloads](https://github.com/Sendery/PyRats/releases/tag/v1.3.0-qa) (private GitHub repository).
+
 ## 🚀 Getting started
 
 ```bash
@@ -334,3 +352,78 @@ server.ts                    Express server: web app, /api/workspace, /api/sessi
 ## License
 
 This project is licensed under the MIT License.
+
+## Exportar una aventura a PyRats por QR
+
+En la vista del máster, abre **Exportar → Pasar aventura a PyRats**.
+Si HexGames está en localhost, escribe la dirección del ordenador
+visible desde el teléfono, por ejemplo `http://192.168.1.25:3000`.
+Mantén ambos dispositivos en la misma red de confianza (HTTPS si no es
+local). **Generar QR para PyRats** comparte una instantánea del proyecto
+actual, no una sincronización con el editor.
+
+Escanéalo con la cámara del teléfono y copia la dirección. En PyRats,
+entra en **Historia**, abre o elige la partida de la aventura, selecciona
+**Modo máster** y pega el enlace. También puedes descargar el JSON desde
+la página del QR e importarlo como archivo. Para conservar el fondo
+sin conexión, el mapa debe tenerlo incrustado; se incluye automáticamente
+el fondo de demostración `/map.png`.
+
+La dirección permite leer la copia de máster a cualquiera que tenga el
+enlace hasta que caduque (10 minutos, o antes si reinicias el servidor).
+No se debe compartir entre jugadores. El QR no contiene el mapa ni la
+clave del máster. Desde PyRats se consulta la copia; la edición del mapa
+sigue en HexGames.
+
+## Proyección: efectos manuales y automáticos
+
+Con el tablero abierto, ve a **Exportar → Efectos de proyección**. Vincula
+el mando y el visor. El código de mando se pega en la revisión de máster
+de PyRats; el código de visor se usa en Videomapping. Son distintos, duran
+una hora y no dan acceso al editor del máster. Cambiar de tablero, rotar
+el código de sala o volver a emparejar invalida los anteriores.
+
+Puedes disparar bandadas y estallidos en un hexágono nativo, activar o
+pausar el ambiente, o añadir una regla por turno o por aparición de una
+pista visible. Las reglas se aplican al tablero activo y se mantienen en
+memoria durante la ejecución del servidor. Reiniciar el servidor las borra.
+Los efectos viajan al visor/proyector vinculado; la niebla final se aplica
+en Videomapping. El MCP de HexGames ofrece `get_projection_state`,
+`send_projection_effect` y `set_projection_rules` para el máster.
+
+En WSL, abre el mapa de la isla en HexGames, busca el código de visor y
+ejecuta, desde `~/Workspaces/Jetson/videomapping`:
+
+```bash
+./preview_hexgames.sh http://IP_DE_HEXGAMES:3000
+```
+
+El visor local combina los eventos del servidor con los clics que simulan
+minis. Si conectas otro tablero, pasa su JSON nativo y la carpeta de su
+conversión `pmap.fog_hexgames` como segundo y tercer argumentos. La salida
+HDMI puede consumir el mismo flujo `pmap.hexgames_observer` con `--project`;
+para combinar D455 y servidor, pasa las posiciones de cámara por stdin al
+observador usando `--with-stdin`. Esto no cambia las posiciones ni el turno
+del juego al ejecutar un efecto visual.
+
+## Ensayo PyRats: Dos caminos, una tripulación
+
+En la vista del máster, abre el mapa de la isla y ve a **Exportar →
+Dirigir partida de PyRats**. El código temporal permite que el panel de
+máster de Godot dirija esa mesa. El MCP de HexGames ofrece
+`get_pyrats_game` y `act_pyrats_game` sobre el mismo estado.
+
+El kit de ensayo recorre dos caminos, encuentro, reunión, puerta, cofre,
+búsqueda y botín. El guion ejecutable está en `examples/pyrats/dos-caminos.json`.
+Ejecuta `scripts/pyrats-rehearsal.ts` únicamente contra una sala local
+aislada con el mapa de la isla abierto, usando la clave de esa sala en
+`PYRATS_REHEARSAL_GM_KEY`. No lo uses sobre una partida real.
+
+Las reglas de este piloto, no definitivas, son: un movimiento a un vecino
+y una acción por ficha y turno; los ataques son adyacentes, 4+ con d6/d8,
+1 PV de daño. Forzar y buscar consumen la acción aunque fallen. Una puerta
+cerrada impide entrar, el cofre se abre antes de recoger su contenido y la
+búsqueda revela el escondite. Las acciones de máster preparan el tablero
+o dejan notas. Las rondas de fichas no adelantan por sí solas la fase
+narrativa de HexGames. El estado operativo es de la sala en ejecución,
+no un reemplazo del archivo de aventuras ni del editor de HexGames.

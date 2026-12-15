@@ -30,6 +30,22 @@ This applies to:
 **Allowed exceptions** (document them in section 3 when you add one):
 purely presentational, per-device behaviour (mouse hover, tooltips, toasts, the keyboard-shortcuts help, onboarding hints), and things that physically require the person's device (microphone recording, OS file pickers, browser `localStorage` drafts, file downloads). For device-bound inputs, MCP must still offer an equivalent path (e.g. pass a data URL instead of picking a file).
 
+### HexGames + PyRats: MCP parity for the projector workflow
+
+> Every action available in **HexGames or PyRats** must have a corresponding action, tool, or resource in the **HexGames MCP**. This includes actions used with the projector, such as selecting a board, controlling ambient layers, launching an effect on a hex, or configuring automatic triggers.
+
+- The UI, PyRats connector and HexGames MCP must use the same domain operation, validation, input semantics, and results. A separate observer transport may consume the live projection state, but it does not replace MCP parity.
+- Keep microphone capture and explicit consent on the recording device; the MCP must not start recording, accept raw audio, or read transcripts. The Game Master can check local audio availability and delete a known recording session through the same room-scoped service. Never expose audio or transcripts to players or projector observers.
+- Keep role boundaries identical. Only Game Master operations can change the shared projection state or configure rules; player and projector observers get the permitted read-only projection view. Never expose private annotations, master credentials or unrevealed rule definitions through an observer or player interface. The rendered projection must still mask undiscovered terrain and effects with fog-of-war.
+- For a device-bound gesture (e.g. choosing a file or entering a pairing key), document the equivalent data operation and keep credential delivery explicit. Device-side visibility switches are not permission grants.
+- New actions are incomplete until the capability matrix names the MCP counterpart and tests cover parity, input validation, and unauthorized access. Verify that bridged stdio and HTTP affect the same projection; an emitted one-shot visual effect cannot be undone, whereas replacing rules is explicit and reversible by reapplying the prior rules.
+
+
+For a live PyRats short game, apply the shared game actions in `server/tablePlay.ts`.
+Round, initiative, piece health, discoveries, and the play log are runtime state, not editor data.
+The editor undo stack does not undo a dice result or a turn; never auto-retry a game mutation after
+a lost MCP reply. Read the current game before deciding whether another action is needed.
+
 ## 1. Architecture Overview
 
 - **Shared domain core**
@@ -147,15 +163,26 @@ purely presentational, per-device behaviour (mouse hover, tooltips, toasts, the 
 | Compendium › Items | Item tags: add, rename, delete | `manage_item_tags` |
 | Compendium › Rules | Add / edit / delete rules, activate / deactivate | `list_rules`, `create_rule`, `update_rule` (`isActive`), `delete_rule` |
 | Compendium › Rules | Rule categories: add, rename, delete; Load starter rules | `manage_rule_categories`, `load_starter_rules` |
+| PyRats > Historia > Reglas de juego (máster vinculado) | Read and sync; add, edit, activate/deactivate, delete or load PyRats defaults | `get_adventure_rules`, `change_adventure_rules` (shared rule book, validated revision; HTTP and bridged stdio) |
 | Event dialog | Create and link follow-up | `create_event` (`followUpOf`, `decision`) |
 | **Export** | JSON project, PNG image (layers, turn filter), Markdown legend, CSV schedule, dialogues Markdown, Story chapters Markdown, Compendium Markdown | `export_map` (`json`, `png`, `markdown`, `csv`, `dialogues_markdown`, `story_markdown`, `compendium_markdown`), `hexmap://workspace/story.md`, `hexmap://workspace/compendium.md`, `hexmap://workspace/legend.md`, `hexmap://workspace/schedule.csv`, `hexmap://workspace/dialogues.md` |
 | Any | Read the whole workspace + UI state | `get_workspace_state`, `hexmap://workspace/current` |
+| **PyRats short game (Game Master)** | Read phase, round, initiative, positions, health, discoveries, scene elements, inventory, log and result | `get_pyrats_game` |
+| PyRats short game (Game Master) | Set up pieces, move, attack, retreat an enemy, advance, change phase, discover a hex, place doors/chests/caches, force/open/search/take, grant loot, add a note or finish | `act_pyrats_game` (shared action schema and rules; no automatic turns or attacks) |
+| **PyRats audio (Game Master)** | Check availability of explicitly configured local speech processing; delete a known session in the current room | `get_pyrats_audio_status`, `delete_pyrats_audio_session` (HTTP and bridged stdio). Live consent, raw capture, and transcript display stay on the paired recording device. |
+| **Projection (Game Master)** | Read board, ambient, queued effects, and trigger rules | `get_projection_state` |
+| Projection (Game Master / paired PyRats) | Enable/disable ambient layers or trigger Birds/Burst on a native hex | `send_projection_effect` |
+| Projection (Game Master) | Configure or replace automatic effects by turn or revealed annotation | `set_projection_rules` |
+| Projection (device pairing) | Pair a controller and read-only observer via separate scoped credentials | Enter credentials explicitly; use the corresponding effect/rules/read tools without exposing a pairing secret in MCP |
 | **Player** | Join with the room code and a name | `POST /api/table/join` → token |
 | Player | Read-only map on the Game Master's turn; inspect a hex; list what is visible | `/mcp/player`: `get_table_state`, `list_visible_events`, `inspect_hex` |
 | Player | Rules in play (active rules, search, category) | `/mcp/player`: `list_rules` |
 | Player | Layers (grid, coordinates, region tint, opacity), camera, selection | Local to the player's device (see exceptions) |
 
 **Documented exceptions (browser-only by nature):** mouse hover preview and hover magnifier rendering, tooltips, toasts, onboarding guide, keyboard-shortcuts dialog, microphone recording in Story › Edit (agents pass `audioUrl` data URLs or use `generate_ai_dialogue_audio`), OS file pickers (agents pass data URLs / JSON), file downloads (agents receive the content from `export_map`), the browser-local "Resume your last map" draft (`localStorage`; agents use the live server workspace instead), **each player's own view** (language, layers, camera and selection live on the player's device; players never change the shared workspace), the join screen and typing the Game Master key (agents authenticate with the key or the player token instead).
+
+| Encounters | Preview/open a linked map, return to overview, import or replace, delete | `list_encounters`, `get_encounter`, `save_encounter`, `delete_encounter`, `select_encounter` (GM; mobile uses `/api/play/encounter` with a paired key) |
+| Encounters | Inspect a revealed child without switching the room | Player MCP `inspect_encounter` and authenticated `/api/table/encounter/:id`; only unlocked metadata |
 
 ## 4. Security & Quality Rules for MCP Extensions
 
