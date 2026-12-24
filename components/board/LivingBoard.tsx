@@ -7,7 +7,7 @@ import OverlayLayer from './OverlayLayer';
 /** Should this map be drawn by the engine instead of as a still picture? */
 export const isLiveBoard = (map: MapData): boolean => {
   const stage = stageOf(map);
-  return Boolean(map.board) || stage.alive || stage.objects.length > 0;
+  return Boolean(map.board) || stage.alive || stage.objects.length > 0 || Boolean(stage.zones?.length);
 };
 
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -54,6 +54,7 @@ const LivingBoard: React.FC<Props> = ({ mapData, view, turn, effect, active = tr
   }, [mapData.image, Boolean(mapData.board), live]);
 
   const objects = useMemo(() => stage.objects.filter((o) => isStagedOnTurn(o, turn)), [stage.objects, turn]);
+  const zones = useMemo(() => (stage.zones ?? []).filter((z) => isStagedOnTurn(z, turn)), [stage.zones, turn]);
   const overlays = useMemo(() => stage.overlays.filter((o) => o.visible && isStagedOnTurn(o, turn)), [stage.overlays, turn]);
 
   // the engine and its loop
@@ -102,13 +103,13 @@ const LivingBoard: React.FC<Props> = ({ mapData, view, turn, effect, active = tr
     const engine = engineRef.current;
     if (!engine || (!mapData.board && !image)) return;
     let gone = false;
-    engine.setScene({ map: mapData, stage, objects }, image, performance.now() / 1000).then(
+    engine.setScene({ map: mapData, stage, objects, zones }, image, performance.now() / 1000).then(
       () => { if (!gone) { redraw.current = true; } },
       (error) => { console.warn('Living board switched off:', error); if (!gone) setFailed(true); },
     );
     return () => { gone = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapData.board, mapData.hexes, mapData.config, mapData.stage, objects, image, live]);
+  }, [mapData.board, mapData.hexes, mapData.config, mapData.stage, objects, zones, image, live]);
   useEffect(() => { if (!live) { onSettled?.(true); } }, [live]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // one-shot effects

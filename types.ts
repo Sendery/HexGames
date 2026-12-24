@@ -309,11 +309,28 @@ export interface BoardStage {
   entrance: { style: EntranceStyle; order: EntranceOrder; durationMs: number; tremor: number };
   objects: BoardObject[];
   overlays: BoardOverlay[];
+  zones: BoardZone[];
 }
 
 export type BoardEffectKind =
   | 'entrance' | 'exit' | 'quake' | 'shockwave' | 'ripple' | 'lightning' | 'meteor' | 'burst' | 'birds'
-  | 'pit' | 'pillar' | 'flip' | 'ghost' | 'dissolve';
+  | 'pit' | 'pillar' | 'flip' | 'ghost' | 'dissolve'
+  | 'firecolumn' | 'blaze' | 'meteors' | 'dragon' | 'fissure' | 'supernova' | 'blackhole' | 'tornado'
+  | 'waterfall' | 'flood' | 'tsunami' | 'freeze' | 'toxic' | 'summon' | 'ray' | 'dome' | 'chain' | 'starfall';
+
+/** What covers a zone of the board until somebody removes it. */
+export type BoardZoneKind = 'fire' | 'water' | 'ice' | 'poison';
+/** Hexes on fire, flooded, frozen or full of poison. It stays, unlike an effect. */
+export interface BoardZone {
+  id: string;
+  name?: string;
+  kind: BoardZoneKind;
+  hexIds: string[];
+  /** 0..1 */
+  intensity: number;
+  turnActivation?: TurnActivation;
+  hiddenFromPlayers?: boolean;
+}
 
 /** One-shot effect played by every screen showing the board (identified by nonce). */
 export interface BoardEffectCommand {

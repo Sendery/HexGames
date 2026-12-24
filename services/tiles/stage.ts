@@ -1,5 +1,5 @@
 import type {
-  Annotation, BoardEffectKind, BoardLight, BoardObject, BoardOverlay, BoardStage, BoardWeather, EntranceOrder, EntranceStyle, MapData, OverlayBlend,
+  Annotation, BoardEffectKind, BoardLight, BoardObject, BoardOverlay, BoardStage, BoardWeather, BoardZone, BoardZoneKind, EntranceOrder, EntranceStyle, MapData, OverlayBlend,
   TilePlacement, TurnActivation,
 } from '../../types';
 import { isAnnotationActiveOnTurn, isSafeMediaUrl } from '../hexCore';
@@ -60,6 +60,31 @@ export const BOARD_EFFECTS: (Option<BoardEffectKind> & { needsHex: boolean; dura
   { ...opt<BoardEffectKind>('flip', 'Flip', 'The hexes turn over in the air.'), needsHex: true, durationMs: 1900 },
   { ...opt<BoardEffectKind>('ghost', 'Ghost', 'The hexes fade until the table shows through, then return.'), needsHex: true, durationMs: 4200 },
   { ...opt<BoardEffectKind>('dissolve', 'Dissolve', 'The hexes burn away and are made again.'), needsHex: true, durationMs: 4600 },
+  { ...opt<BoardEffectKind>('firecolumn', 'Fire column', 'A pillar of fire rises from the hex up to the ceiling.'), needsHex: true, durationMs: 5500 },
+  { ...opt<BoardEffectKind>('blaze', 'Blaze', 'Fire spreads from the hex, burns and dies out. For fire that stays, use a zone.'), needsHex: true, durationMs: 11000 },
+  { ...opt<BoardEffectKind>('meteors', 'Meteor shower', 'Fireballs rain around the hex and leave it burning.'), needsHex: true, durationMs: 7500 },
+  { ...opt<BoardEffectKind>('dragon', 'Dragon', 'A dragon flies over the hex and burns everything on its way.'), needsHex: true, durationMs: 7500 },
+  { ...opt<BoardEffectKind>('fissure', 'Fissure', 'The ground cracks open and lava shows below.'), needsHex: true, durationMs: 7000 },
+  { ...opt<BoardEffectKind>('supernova', 'Supernova', 'A star gathers light over the hex and blows up.'), needsHex: true, durationMs: 7000 },
+  { ...opt<BoardEffectKind>('blackhole', 'Black hole', 'It bends the light, swallows the tiles around it and gives them back.'), needsHex: true, durationMs: 10500 },
+  { ...opt<BoardEffectKind>('tornado', 'Tornado', 'A whirlwind wanders around the hex and lifts the tiles.'), needsHex: true, durationMs: 9000 },
+  { ...opt<BoardEffectKind>('waterfall', 'Waterfall', 'Water falls from the ceiling on the hex, spreads and runs over the border.'), needsHex: true, durationMs: 11000 },
+  { ...opt<BoardEffectKind>('flood', 'Flood', 'Water covers the whole board and spills over its borders.'), needsHex: false, durationMs: 12000 },
+  { ...opt<BoardEffectKind>('tsunami', 'Tsunami', 'A huge wave crosses the board from side to side.'), needsHex: false, durationMs: 6500 },
+  { ...opt<BoardEffectKind>('freeze', 'Ice nova', 'Ice bursts from the hex, freezes the ground and melts.'), needsHex: true, durationMs: 8000 },
+  { ...opt<BoardEffectKind>('toxic', 'Poison cloud', 'Green fumes spread from the hex.'), needsHex: true, durationMs: 9000 },
+  { ...opt<BoardEffectKind>('summon', 'Summoning circle', 'Rune circles are drawn over the hex and the tiles float.'), needsHex: true, durationMs: 7500 },
+  { ...opt<BoardEffectKind>('ray', 'Ray of light', 'A golden beam comes down on the hex.'), needsHex: true, durationMs: 5500 },
+  { ...opt<BoardEffectKind>('dome', 'Magic dome', 'A dome of force covers the hexes.'), needsHex: true, durationMs: 7000 },
+  { ...opt<BoardEffectKind>('chain', 'Chain lightning', 'A bolt jumps from hex to hex.'), needsHex: true, durationMs: 2600 },
+  { ...opt<BoardEffectKind>('starfall', 'Falling stars', 'Blue stars rain and burst into sparkles.'), needsHex: true, durationMs: 6000 },
+];
+/** Zones stay on the board until they are removed. `tint` is their colour in the still picture. */
+export const BOARD_ZONES: (Option<BoardZoneKind> & { tint: [number, number, number] })[] = [
+  { ...opt<BoardZoneKind>('fire', 'On fire', 'Flames over burnt ground.'), tint: [255, 96, 20] },
+  { ...opt<BoardZoneKind>('water', 'Flooded', 'Water over the ground; it spills over the border of the board.'), tint: [40, 130, 190] },
+  { ...opt<BoardZoneKind>('ice', 'Frozen', 'Ice and frost.'), tint: [200, 235, 255] },
+  { ...opt<BoardZoneKind>('poison', 'Poisoned', 'Green fumes and bubbles.'), tint: [110, 200, 40] },
 ];
 export const OVERLAY_BLENDS = [
   opt<OverlayBlend>('screen', 'Light', 'Black is transparent. Best for fire, magic and glows.'),
@@ -98,12 +123,12 @@ export const overlayUrl = (o: Pick<BoardOverlay, 'source'>): string | null =>
 export const DEFAULT_STAGE: BoardStage = {
   alive: true, light: 'day', weather: 'none', weatherAmount: 0.6, wind: 0.5, cloudShadows: true, joints: 0.2, parallax: 0.35,
   entrance: { style: 'drop', order: 'center', durationMs: 4200, tremor: 0.6 },
-  objects: [], overlays: [],
+  objects: [], overlays: [], zones: [],
 };
 /** Image maps stay a still picture until somebody turns the living board on. */
 export const IMAGE_STAGE: BoardStage = { ...DEFAULT_STAGE, alive: false, joints: 0, parallax: 0, cloudShadows: false };
 
-const LIMITS = { objects: 120, overlays: 40 };
+const LIMITS = { objects: 120, overlays: 40, zones: 40 };
 const within = (v: unknown, lo: number, hi: number, fallback: number) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
 const oneOf = <T extends string>(options: { id: T }[], v: unknown, fallback: T): T =>
@@ -112,7 +137,7 @@ const oneOf = <T extends string>(options: { id: T }[], v: unknown, fallback: T):
 /** Fill in defaults and drop anything invalid (imported JSON is not trusted). */
 export function normalizeStage(raw: Partial<BoardStage> | undefined, isTileBoard: boolean): BoardStage {
   const d = isTileBoard ? DEFAULT_STAGE : IMAGE_STAGE;
-  if (!raw || typeof raw !== 'object') return { ...d, objects: [], overlays: [] };
+  if (!raw || typeof raw !== 'object') return { ...d, objects: [], overlays: [], zones: [] };
   const e: Partial<BoardStage['entrance']> = raw.entrance ?? {};
   return {
     alive: typeof raw.alive === 'boolean' ? raw.alive : d.alive,
@@ -140,6 +165,10 @@ export function normalizeStage(raw: Partial<BoardStage> | undefined, isTileBoard
         ...o, name: String(o.name ?? o.source).slice(0, 80), scale: within(o.scale, 0.1, 10, 1), opacity: within(o.opacity, 0, 1, 1),
         angle: within(o.angle, -360, 360, 0), blend: oneOf(OVERLAY_BLENDS, o.blend, 'normal'), visible: o.visible !== false,
       })),
+    zones: (Array.isArray(raw.zones) ? raw.zones : [])
+      .filter((z) => z && typeof z.id === 'string' && Array.isArray(z.hexIds) && BOARD_ZONES.some((k) => k.id === z.kind))
+      .slice(0, LIMITS.zones)
+      .map((z) => ({ ...z, hexIds: [...new Set(z.hexIds.filter((id) => typeof id === 'string'))], intensity: within(z.intensity, 0, 1, 0.8) })),
   };
 }
 
@@ -173,6 +202,9 @@ export const filterStageForPlayers = (stage: BoardStage, currentTurn: number): B
   overlays: stage.overlays
     .filter((o) => !o.hiddenFromPlayers && o.visible && isStagedOnTurn(o, currentTurn))
     .map(({ turnActivation: _t, ...o }) => o),
+  zones: (stage.zones ?? [])
+    .filter((z) => !z.hiddenFromPlayers && isStagedOnTurn(z, currentTurn))
+    .map(({ turnActivation: _t, ...z }) => z),
 });
 
 const newId = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -228,12 +260,44 @@ export function removeOverlay(map: MapData, id: string): MapData {
   return patchStage(map, { overlays: stage.overlays.filter((o) => o.id !== id) });
 }
 
+/** Add a zone, or change one by id. An empty list of hexes removes it. */
+export function saveZone(map: MapData, input: Partial<BoardZone>): { map: MapData; zone: BoardZone | null } {
+  const stage = stageOf(map), zones = stage.zones ?? [];
+  const old = input.id ? zones.find((z) => z.id === input.id) : undefined;
+  if (input.id && !old) throw new Error(`Zone "${input.id}" not found.`);
+  const zone = { intensity: 0.8, hexIds: [], ...old, ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)), id: old?.id ?? newId('zone') } as BoardZone;
+  if (!BOARD_ZONES.some((k) => k.id === zone.kind)) throw new Error(`Unknown zone "${zone.kind}". Use one of: ${BOARD_ZONES.map((k) => k.id).join(', ')}.`);
+  zone.hexIds = [...new Set(zone.hexIds)];
+  const known = new Set(map.hexes.map((h) => h.id)), missing = zone.hexIds.find((id) => !known.has(id));
+  if (missing) throw new Error(`Hex "${missing}" is not on this board.`);
+  if (!zone.hexIds.length) {
+    if (!old) throw new Error('A zone needs at least one hex.');
+    return { map: removeZone(map, old.id), zone: null };
+  }
+  if (!old && zones.length >= LIMITS.zones) throw new Error(`A board holds up to ${LIMITS.zones} zones.`);
+  return { map: patchStage(map, { zones: old ? zones.map((z) => (z.id === zone.id ? zone : z)) : [...zones, zone] }), zone };
+}
+export function removeZone(map: MapData, id: string): MapData {
+  const zones = stageOf(map).zones ?? [];
+  if (!zones.some((z) => z.id === id)) throw new Error(`Zone "${id}" not found.`);
+  return patchStage(map, { zones: zones.filter((z) => z.id !== id) });
+}
+/** Paint hexes with a zone in the map editor: they join the zone of that kind that is always there and leave the others. */
+export function paintZone(map: MapData, hexIds: string[], kind: BoardZoneKind | null): MapData {
+  const painted = new Set(hexIds);
+  const zones = (stageOf(map).zones ?? []).map((z) => ({ ...z, hexIds: z.hexIds.filter((id) => !painted.has(id)) }));
+  const mine = kind && zones.find((z) => z.kind === kind && !z.turnActivation && !z.hiddenFromPlayers);
+  if (mine) mine.hexIds.push(...painted);
+  const next = patchStage(map, { zones: zones.filter((z) => z.hexIds.length) });
+  return kind && !mine ? saveZone(next, { kind, hexIds: [...painted] }).map : next;
+}
+
 /** Short description of the living board for agents. */
 export const boardSummary = (map: MapData) => {
-  const { objects, overlays, ...look } = stageOf(map);
+  const { objects, overlays, zones, ...look } = stageOf(map);
   return {
     kind: map.board ? 'tiles' : 'image',
     ...(map.board ? { theme: map.board.theme, seed: map.board.seed, tiles: Object.keys(map.board.tiles).length } : {}),
-    stage: look, objects: objects.length, overlays: overlays.length,
+    stage: look, objects: objects.length, overlays: overlays.length, zones: zones?.length ?? 0,
   };
 };

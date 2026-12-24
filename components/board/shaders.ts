@@ -1,6 +1,6 @@
 /** GLSL of the live board. Units: hex radii; x right, y down, z towards the viewer. */
 
-const COMMON = /* glsl */ `#version 300 es
+export const COMMON = /* glsl */ `#version 300 es
 precision highp float;
 precision highp sampler2DArray;
 uniform float u_time;
@@ -156,8 +156,11 @@ uniform sampler2D u_height;
 uniform sampler2D u_glow;
 uniform vec3 u_sun, u_sunColor, u_ambient, u_sky;
 uniform float u_glowGain, u_alive, u_wind, u_clouds, u_joints, u_rain, u_object, u_wet, u_snow;
-uniform vec4 u_flash[4];                // x, y, reach, power
-uniform vec3 u_flashColor[4];
+uniform vec4 u_flash[6];                // x, y, reach, power
+uniform vec3 u_flashColor[6];
+uniform sampler2D u_zone;               // fire, water, ice and poison on the ground
+uniform vec4 u_zoneRect;
+uniform float u_dim;                    // the board goes dark while something big happens
 uniform vec4 u_ring[4];                 // x, y, radius, power
 uniform vec3 u_ringColor[4];
 out vec4 o;
@@ -320,6 +323,47 @@ void main() {
     }
   }
 
+  // zones: burnt, flooded, frozen or poisoned ground
+  vec4 zone = texture(u_zone, (v_home + (vec2(noise(v_home * 1.3 + 5.), noise(v_home * 1.3 + 25.)) - .5) * .8 - u_zoneRect.xy) / u_zoneRect.zw);
+  if (v_part < .5 && u_object < .5 && max(max(zone.r, zone.g), max(zone.b, zone.a)) > .01) {
+    float rag = fbm(v_home * 2.6 + 3.) - .5;
+    float burnt = smoothstep(.12, .5, zone.r + rag * .7);
+    if (burnt > 0.) {
+      float grey = dot(c, vec3(.3, .5, .2)), veins = abs(fbm(v_home * 3.4 + 8.) - .5), pulse = .55 + .45 * sin(t * 2.6 + fbm(v_home * 1.3) * 14.);
+      c = mix(c, vec3(.012, .010, .009) + grey * .16, burnt * .92);
+      emit += vec3(1.6, .34, .03) * (smoothstep(.055, 0., veins) * pulse + smoothstep(.62, .8, fbm(v_home * 5. - t * .1)) * .35) * burnt * zone.r;
+      emit += vec3(1.5, .5, .08) * smoothstep(.25, 0., abs(burnt - .5)) * .5 * zone.r;   // the front of the fire
+      glow *= 1. - burnt * .6;
+    }
+    float frozen = smoothstep(.18, .5, zone.b + rag * .8 + (abs(fbm(v_home * 5.) - .5) - .1) * .8);
+    if (frozen > 0.) {
+      float crack = smoothstep(.035, 0., abs(fbm(v_home * 1.9 + 31.) - .5)) + smoothstep(.02, 0., abs(fbm(v_home * 4.6 + 7.) - .5)) * .6;
+      vec3 ice = mix(vec3(.20, .47, .66), vec3(.80, .92, 1.), smoothstep(.3, .75, fbm(v_home * 2.3 + 17.)) * .7 + crack * .5);
+      c = mix(c, ice * (.72 + dot(c, vec3(.4)) * .5), frozen * .88);
+      n = normalize(mix(n, vec3((fbm(v_home * 7.) - .5) * .5, (fbm(v_home * 7. + 9.) - .5) * .5, 1.), frozen * .6));
+      float twinkle = step(.985, hash1(floor(v_home * 26.))) * pow(max(0., sin(t * 2.4 + hash1(floor(v_home * 26.) + 2.) * 60.)), 8.);
+      spec += frozen * (crack * .12 + twinkle * 1.4);
+      emit += vec3(.3, .7, 1.2) * smoothstep(.3, 0., abs(frozen - .5)) * .22;
+    }
+    float depth = zone.g * 1.35 - .32 - max(h, 0.) * .9 + rag * .32;
+    float wetK = smoothstep(0., .10, depth);
+    if (zone.g > .01) {
+      vec3 w = waves(v_home, t * 2., .55);
+      float deep = smoothstep(.05, .75, depth), caustic = pow(1. - abs(fbm(v_home * 2.8 + w.xy * .3 + t * .22) - .5) * 2., 8.);
+      vec3 sea = mix(c * vec3(.42, .78, .92), vec3(.012, .115, .19), .35 + deep * .5) + caustic * .13 * (1. - deep * .6);
+      float foam = smoothstep(.13, .02, abs(depth - .05)) * smoothstep(.3, .65, fbm(v_home * 6. + t * .3))
+        + smoothstep(.05, 0., abs(fbm(v_home * 1.7 + w.xy * .12 - vec2(t * .35, t * .16)) - .5)) * smoothstep(.45, .7, fbm(v_home * 5.3 + t * .2)) * .42 * wetK;
+      c = mix(c, sea, wetK * .95);
+      c = mix(c, vec3(.86, .94, .97), clamp(foam, 0., 1.) * .8);
+      n = mix(n, normalize(vec3(toTile * w.xy * .2, 1.)), wetK);
+      spec = mix(spec, pow(max(dot(normalize(vec3(w.xy * .22, 1.)), normalize(u_sun + vec3(0., 0., 1.))), 0.), 50.) * .22, wetK);
+      emit *= 1. - wetK; glow *= 1. - wetK * .8;
+    }
+    float sick = smoothstep(.05, .7, zone.a + rag * .5);
+    c = mix(c, c * vec3(.5, .8, .22) + vec3(.012, .035, 0.), sick * .8);
+    emit += vec3(.25, .9, .08) * smoothstep(.66, .84, fbm(v_home * 3.7 + t * .12)) * sick * .35;
+  }
+
   // sides and back
   vec3 N = normalize(v_basis * n);
   if (v_part > .5) {
@@ -353,7 +397,11 @@ void main() {
   float flick = u_alive > 0. ? .84 + .16 * noise(vec2(t * 7., floor(v_home.x * .5) * 3. + floor(v_home.y * .5) * 17.)) : 1.;
   vec3 halo = texture(u_glow, guv).rgb;
   light += halo * 7. / (1. + halo * 1.6) * u_glowGain * flick * exp(-max(v_depth, 0.) * .5);
-  for (int i = 0; i < 4; i++) {
+  vec4 around = textureLod(u_zone, (v_world.xy - u_zoneRect.xy) / u_zoneRect.zw, 4.5);
+  float blaze = .75 + .25 * noise(vec2(t * 9., v_world.x * .7));
+  light += (vec3(2.6, .95, .22) * around.r * blaze + vec3(.12, .5, .05) * around.a + vec3(.1, .25, .45) * around.b) * (.5 + u_glowGain * .4);
+  light *= u_dim;
+  for (int i = 0; i < 6; i++) {
     float r = length(v_world.xy - u_flash[i].xy) / max(u_flash[i].z, .01);
     light += u_flashColor[i] * u_flash[i].w / (1. + r * r * 5.);
   }
@@ -506,6 +554,7 @@ void main() {
   else if (v_kind < 11.5) { a = v_life * exp(-d * d * 9.); c = vec3(1., .75, .3) * 1.5; add = 1.; }
   else if (v_kind < 12.5) { float s = max(exp(-abs(v_uv.x) * 16.) * exp(-abs(v_uv.y) * 3.), exp(-abs(v_uv.y) * 16.) * exp(-abs(v_uv.x) * 3.)); a = v_life * (s + exp(-d * d * 22.)) * smoothstep(1., .6, d); c = mix(vec3(.45, .7, 1.), vec3(1., .85, .5), fract(v_seed * 11.)) * 1.6; add = 1.; }
   else if (v_kind < 13.5) { a = v_life * smoothstep(1., 0., d) * (.4 + .6 * noise(v_uv * 2.5 + v_seed * 30. - u_time * 2.)); c = mix(vec3(1., .22, .04), vec3(1., .8, .3), v_life * smoothstep(.8, 0., d)) * 1.4; add = .85; }
+  else if (v_kind > 14.5 && v_kind < 15.5) { a = min(1., v_life * 3.) * smoothstep(1., .2, d) * .8; c = vec3(.80, .93, 1.) * lit * 1.15; }
   else if (v_kind < 14.5) { a = step(max(abs(v_uv.x), abs(v_uv.y) * 1.4), .7) * min(1., v_life * 4.); c = vec3(.3, .24, .18) * lit * (.7 + .5 * v_uv.y); }
   else {
     float flap = sin(u_time * (9. + fract(v_seed * 5.) * 4.) + v_seed * 40.);
