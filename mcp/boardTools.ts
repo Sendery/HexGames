@@ -1,21 +1,21 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import type { BoardEffectKind, MapData } from '../types';
+import type { BoardEffectKind, BoardZoneKind, MapData } from '../types';
 import { TurnActivationType, View } from '../types';
 import { resetSessionUiState } from '../constants';
 import { withBoardImage } from '../server/boardRendering';
 import { workspaceStore } from '../server/workspaceStore';
 import { ENCOUNTER_ID, encounterSummary, upsertEncounter } from '../services/encounters';
 import {
-  adjustTiles, BOARD_LIMITS, boardProblems, createBoardMap, createSketchMap, fillHexes, paintHexes, placeTile, rebuildBoard, removeTiles, requireBoard,
+  adjustTiles, BOARD_LIMITS, boardProblems, createBoardMap, createSketchMap, drawOnBoard, fillHexes, paintHexes, placeTile, rebuildBoard, removeTiles, requireBoard,
   tilesThatFit,
 } from '../services/tiles/boardOps';
-import { BOARD_OBJECTS, TERRAIN_IDS, TERRAINS, TerrainId, TILE_BY_ID, TILE_FAMILIES, TILES, TileFamily } from '../services/tiles/catalog';
+import { BOARD_OBJECTS, EDGE_FEATURE_IDS, EDGE_FEATURES, TERRAIN_IDS, TERRAINS, TerrainId, TILE_BY_ID, TILE_FAMILIES, TILES, TileFamily } from '../services/tiles/catalog';
 import { BOARD_THEMES, BoardThemeId } from '../services/tiles/generator';
 import { BOARD_SHAPES, mainTerrain, placedSockets, rotated } from '../services/tiles/layout';
 import {
-  BOARD_EFFECTS, BOARD_LIGHTS, BOARD_WEATHERS, boardSummary, ENTRANCE_ORDERS, ENTRANCE_STYLES, OVERLAY_BLENDS, OVERLAY_LIBRARY, patchStage,
-  removeObject, removeOverlay, saveObject, saveOverlay, stageOf,
+  BOARD_EFFECTS, BOARD_LIGHTS, BOARD_WEATHERS, BOARD_ZONES, boardSummary, ENTRANCE_ORDERS, ENTRANCE_STYLES, OVERLAY_BLENDS, OVERLAY_LIBRARY, patchStage,
+  removeObject, removeOverlay, removeZone, saveObject, saveOverlay, saveZone, stageOf,
 } from '../services/tiles/stage';
 import type { LiveMcpForward } from './liveMcpBridge';
 
@@ -126,16 +126,18 @@ export function registerBoardTools(server: McpServer, forward?: LiveMcpForward) 
       }
       if (section === 'objects') return { objects: BOARD_OBJECTS };
       if (section === 'stage') {
-        return { lights: BOARD_LIGHTS, weathers: BOARD_WEATHERS, entranceStyles: ENTRANCE_STYLES, entranceOrders: ENTRANCE_ORDERS, effects: BOARD_EFFECTS, overlays: OVERLAY_LIBRARY, blends: OVERLAY_BLENDS };
+        return { lights: BOARD_LIGHTS, weathers: BOARD_WEATHERS, entranceStyles: ENTRANCE_STYLES, entranceOrders: ENTRANCE_ORDERS, effects: BOARD_EFFECTS, zones: BOARD_ZONES.map(({ id, label, hint }) => ({ id, label, hint })), overlays: OVERLAY_LIBRARY, blends: OVERLAY_BLENDS };
       }
       return {
         corners: 'Every tile has 6 corners with a terrain. Corner i points at 30 + 60*i degrees clockwise from the right on pointy boards (0 = lower right, 1 = bottom, 2 = lower left, 3 = upper left, 4 = top, 5 = upper right) and 30 degrees less on flat boards.',
         edges: 'Edge i goes from corner i to corner i+1 and faces neighbour i. The opposite edge is i+3.',
-        sockets: 'The socket of an edge reads "terrainA>terrainB", plus "+path" or "+river" when one crosses it. Two tiles fit when one socket is the other one reversed: grass>sand fits sand>grass.',
+        sockets: 'The socket of an edge reads "terrainA>terrainB", plus "+path", "+river", "+rampart", "+tunnel" or "+hall" when one crosses it. Two tiles fit when one socket is the other one reversed: grass>sand fits sand>grass.',
         rotation: 'Rotation k (0-5) moves corner and edge i to i+k, in steps of 60 degrees clockwise.',
         blending: 'A tile mixes at most two terrains, and only a terrain with its parent (see terrains.blendsWith). Terrains that do not blend need the ones between them: forest, grass, sand, water. Painting and sketches add those by themselves.',
-        paths: 'Paths and rivers run only on plain grass and join edge with edge.',
-        workflow: 'create_tile_board with a theme, or with a sketch; then paint_board_terrain, list_fitting_tiles and place_tile for details; get_tile_board reports problems.',
+        paths: 'Lines join edge with edge. Paths, rivers and ramparts (city walls) run on plain grass; a gate appears where a path crosses a wall and a bridge where it crosses a river.',
+        corridors: 'Tunnels run through plain rock and halls through plain dungeon wall. They end in mouths: tiles that mix floor and solid ground with the corridor on a solid edge. draw_board_line chooses all of them.',
+        structures: 'Six rampart-curve tiles around a hex close a walled town (put castle, town or market inside and run a path out for the gate). Rooms are patches of dungeon in wall joined by halls. Caverns are patches of cave in rock joined by tunnels. For a zoomed-out map use peaks, city, castle, lake and forest as single hexes.',
+        workflow: 'create_tile_board with a theme, or with a sketch; then draw_board_line, paint_board_terrain, list_fitting_tiles and place_tile for details; get_tile_board reports problems.',
       };
     }, true);
 
@@ -157,6 +159,9 @@ export function registerBoardTools(server: McpServer, forward?: LiveMcpForward) 
           .describe(`One string per row, one letter per hex: ${TERRAIN_IDS.map((t) => `${TERRAINS[t].letter}=${t}`).join(', ')}, "." = no hex. In pointy boards odd rows are shifted half a hex to the right`),
         paths: z.array(z.array(HexId).min(2).max(200)).max(40).optional().describe('Lists of touching hexes joined by a path (only over grass)'),
         rivers: z.array(z.array(HexId).min(2).max(200)).max(40).optional().describe('Lists of touching hexes joined by a river (only over grass)'),
+        ramparts: z.array(z.array(HexId).min(2).max(200)).max(40).optional().describe('City walls over grass; repeat the first hex at the end to close a ring'),
+        tunnels: z.array(z.array(HexId).min(2).max(200)).max(80).optional().describe('Corridors through cave rock (r), from cave to cave'),
+        halls: z.array(z.array(HexId).min(2).max(200)).max(80).optional().describe('Corridors through dungeon wall (k), from room to room'),
         landmarks: z.record(HexId, z.string().max(60)).optional().describe('Hex id -> landmark tile id'),
       }).optional().describe('Design the board yourself instead of using a theme'),
       encounter: z.strictObject({
@@ -198,6 +203,18 @@ export function registerBoardTools(server: McpServer, forward?: LiveMcpForward) 
     ({ hexIds, terrain, seed, encounterId }) => {
       const out = paintHexes(boardOf(encounterId), hexIds, terrain, seed);
       return { version: change(encounterId, () => out.map), changed: out.changed };
+    });
+
+  tool('draw_board_line', 'Draw Line',
+    `Draw a path, river, city wall or corridor from hex to hex (Map editor > Board > Tiles), or erase it. The ground becomes what the line needs, corridors open into the caves and rooms they reach, and crossings get their gate or bridge. ${EDGE_FEATURE_IDS.map((f) => `${f}: ${EDGE_FEATURES[f].hint}`).join(' ')}`,
+    {
+      hexIds: HexIds.min(2).describe('Hexes in order. Hexes that do not touch are joined by the shortest way; repeat the first one at the end to close a ring'),
+      line: z.enum(['erase', ...EDGE_FEATURE_IDS]),
+      seed: Seed.optional(), encounterId: EncounterRef,
+    },
+    ({ hexIds, line, seed, encounterId }) => {
+      const out = drawOnBoard(boardOf(encounterId), hexIds, line === 'erase' ? null : line, seed);
+      return { version: change(encounterId, () => out.map), changed: out.changed, problems: boardProblems(out.map) };
     });
 
   tool('place_tile', 'Place Tile',
@@ -299,6 +316,23 @@ export function registerBoardTools(server: McpServer, forward?: LiveMcpForward) 
   tool('remove_board_overlay', 'Remove Board Overlay', 'Remove an animated overlay. Reversible with undo.',
     { id: z.string().max(60), encounterId: EncounterRef },
     ({ id, encounterId }) => ({ version: change(encounterId, (map) => removeOverlay(map, id)), removed: id }));
+
+  tool('save_board_zone', 'Save Board Zone',
+    `Set hexes on fire, flood, freeze or poison them for as long as you want, or change a zone by id. For a passing effect use play_board_effect. ${hints(BOARD_ZONES)}`,
+    {
+      id: z.string().max(60).optional().describe('Leave out to add a new one'),
+      kind: z.enum(ids(BOARD_ZONES) as [BoardZoneKind, ...BoardZoneKind[]]).optional().describe('Required for a new zone'),
+      hexIds: HexIds.optional().describe('All the hexes of the zone. Required for a new zone'),
+      name: z.string().max(80).optional(), intensity: Unit.optional().describe('Default 0.8'),
+      turnActivation: Turns.optional(), hiddenFromPlayers: z.boolean().optional(), encounterId: EncounterRef,
+    },
+    ({ encounterId, ...input }) => {
+      const out = saveZone(boardOf(encounterId), input);
+      return { version: change(encounterId, () => out.map), zone: out.zone };
+    });
+  tool('remove_board_zone', 'Remove Board Zone', 'Put out, drain, melt or clear a zone. Reversible with undo.',
+    { id: z.string().max(60), encounterId: EncounterRef },
+    ({ id, encounterId }) => ({ version: change(encounterId, (map) => removeZone(map, id)), removed: id }));
 
   tool('play_board_effect', 'Play Board Effect',
     `Play a one-shot effect on every screen that shows the board (editor, players and projector). ${hints(BOARD_EFFECTS)}`,

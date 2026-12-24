@@ -1,13 +1,13 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  BoardEffectCommand, BoardEffectKind, BoardObject, BoardOverlay, BoardStage, MapData, OverlayBlend, TurnActivationType,
+  BoardEffectCommand, BoardEffectKind, BoardObject, BoardOverlay, BoardStage, BoardZone, BoardZoneKind, MapData, OverlayBlend, TurnActivationType,
 } from '../../types';
 import { t } from '../../i18n';
-import { TERRAIN_IDS, TERRAINS, BOARD_OBJECTS, OBJECT_BY_ID, TILE_BY_ID, TerrainId } from '../../services/tiles/catalog';
+import { EDGE_FEATURE_IDS, EDGE_FEATURES, EdgeFeature, TERRAIN_IDS, TERRAINS, BOARD_OBJECTS, OBJECT_BY_ID, TILE_BY_ID, TerrainId } from '../../services/tiles/catalog';
 import { BOARD_THEMES, BoardThemeId } from '../../services/tiles/generator';
 import {
-  BOARD_EFFECTS, BOARD_LIGHTS, BOARD_WEATHERS, ENTRANCE_ORDERS, ENTRANCE_STYLES, OVERLAY_BLENDS, OVERLAY_BY_ID, OVERLAY_LIBRARY, overlayUrl,
-  patchStage, removeObject, removeOverlay, saveObject, saveOverlay, stageOf,
+  BOARD_EFFECTS, BOARD_LIGHTS, BOARD_WEATHERS, BOARD_ZONES, EFFECT_GROUPS, ENTRANCE_ORDERS, ENTRANCE_STYLES, OVERLAY_BLENDS, OVERLAY_BY_ID, OVERLAY_LIBRARY, overlayUrl,
+  patchStage, removeObject, removeOverlay, removeZone, saveObject, saveOverlay, saveZone, stageOf,
 } from '../../services/tiles/stage';
 import { boardProblems, fillHexes, placeTile, rebuildBoard, tilesThatFit } from '../../services/tiles/boardOps';
 import { isSafeMediaUrl } from '../../services/hexCore';
@@ -18,6 +18,10 @@ import { ObjectThumb, TileThumb } from './thumbs';
 /** What a click on the map does while the Board tab is open. */
 export type BoardBrush =
   | { kind: 'terrain'; terrain: TerrainId }
+  /** A path, river, city wall, tunnel or hall drawn from hex to hex; null erases them. */
+  | { kind: 'line'; feature: EdgeFeature | null }
+  /** Hexes on fire, flooded... that stay; null cleans them. */
+  | { kind: 'zone'; zone: BoardZoneKind | null }
   | { kind: 'object'; object: string }
   | { kind: 'overlay'; source: string }
   | { kind: 'erase' };
@@ -115,7 +119,7 @@ export const BoardPanel: React.FC<Props> = ({ mapData, setMapData, focusedHexId,
     if (!at) return onBrush({ kind: 'overlay', source });
     run((m) => saveOverlay(m, { source, target: at, ...(name ? { name } : {}), ...(at.kind === 'hex' ? {} : { scale: 1 }) }).map);
   };
-  const turnOnly = (x: BoardObject | BoardOverlay) => (x.turnActivation?.type === TurnActivationType.Start ? x.turnActivation.startTurn ?? 1 : 0);
+  const turnOnly = (x: BoardObject | BoardOverlay | BoardZone) => (x.turnActivation?.type === TurnActivationType.Start ? x.turnActivation.startTurn ?? 1 : 0);
   const fromTurn = (turn: number) => (turn > 0 ? { type: TurnActivationType.Start, startTurn: turn } : undefined);
   const isBrush = (b: BoardBrush) => JSON.stringify(b) === JSON.stringify(brush);
   const toggleBrush = (b: BoardBrush) => onBrush(isBrush(b) ? null : b);
@@ -127,15 +131,49 @@ export const BoardPanel: React.FC<Props> = ({ mapData, setMapData, focusedHexId,
           <button type="button" className="btn btn-primary flex-1" onClick={() => play('entrance')}>{t('Build the board')}</button>
           <button type="button" className="btn btn-quiet" onClick={() => play('exit')}>{t('Take it away')}</button>
         </div>
-        <div className="grid grid-cols-3 gap-1.5">
-          {BOARD_EFFECTS.filter((e) => e.id !== 'entrance' && e.id !== 'exit').map((e) => (
-            <button key={e.id} type="button" title={t(e.hint)} onClick={() => play(e.id)} className="px-1.5 py-2 text-xs font-bold leading-tight text-slate-100 bg-slate-800 hover:bg-slate-700 rounded-md">
-              {t(e.label)}
+        {EFFECT_GROUPS.map((g) => (
+          <div key={g.id} role="group" aria-label={t(g.label)}>
+            <p className="text-xs text-slate-400 mb-1">{t(g.label)}</p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {BOARD_EFFECTS.filter((e) => e.group === g.id).map((e) => (
+                <button key={e.id} type="button" title={t(e.hint)} onClick={() => play(e.id)} className="px-1.5 py-2 text-xs font-bold leading-tight text-slate-100 bg-slate-800 hover:bg-slate-700 rounded-md">
+                  {t(e.label)}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+        <Slide label={t('Hexes around the target')} value={radius} min={0} max={5} step={1} show={String} onChange={setRadius} />
+        <a href="/?screen=board" target="_blank" rel="noreferrer" className="btn btn-quiet w-full text-center block">{t('Open the projector screen')}</a>
+      </Section>
+
+      <Section title={t('Zones')} open hint={t('Choose what happens there and paint hexes on the map. It stays until you clean it.')}>
+        <div className="grid grid-cols-5 gap-1.5">
+          {[...BOARD_ZONES.map((z) => ({ zone: z.id as BoardZoneKind | null, label: z.label, hint: z.hint, tint: z.tint as number[] | null })), { zone: null, label: 'Clean', hint: 'Take the zones off the hexes you paint.', tint: null }].map(({ zone, label, hint, tint }) => (
+            <button
+              key={label} type="button" title={t(hint)} aria-pressed={isBrush({ kind: 'zone', zone })} onClick={() => toggleBrush({ kind: 'zone', zone })}
+              className={`flex flex-col items-center gap-1 p-1 rounded-md text-[11px] leading-tight text-center ${isBrush({ kind: 'zone', zone }) ? 'bg-sky-950 ring-2 ring-sky-500 text-white font-bold' : 'text-slate-300 hover:bg-slate-800'}`}
+            >
+              {tint ? <span aria-hidden="true" className="w-7 h-7 rounded-full" style={{ background: `radial-gradient(circle at 35% 30%, rgb(255 255 255 / .55), rgb(${tint.join(' ')}) 55%)` }} /> : <DeleteIcon className="w-7 h-7" />}
+              {t(label)}
             </button>
           ))}
         </div>
-        <Slide label={t('Hexes around the target')} value={radius} min={0} max={5} step={1} show={String} onChange={setRadius} />
-        <a href="/?screen=board" target="_blank" rel="noreferrer" className="btn btn-quiet w-full text-center block">{t('Open the projector screen')}</a>
+        {(stage.zones ?? []).length > 0 && (
+          <ul className="space-y-1.5">
+            {stage.zones!.map((z) => (
+              <li key={z.id} className="px-2 py-1.5 bg-slate-950/45 rounded-sm text-sm">
+                <div className="flex items-center gap-1.5">
+                  <span className="flex-1 min-w-0 truncate">{z.name || t(BOARD_ZONES.find((k) => k.id === z.kind)!.label)} <span className="text-xs text-slate-400">{t('{count} hexes', { count: z.hexIds.length })}</span></span>
+                  <TurnButton turn={turnOnly(z)} currentTurn={currentTurn} turnLabel={turnLabel} onChange={(turn) => run((m) => patchStage(m, { zones: (stageOf(m).zones ?? []).map((x) => (x.id === z.id ? { ...x, turnActivation: fromTurn(turn) } : x)) }))} />
+                  <HideButton hidden={Boolean(z.hiddenFromPlayers)} onChange={(hiddenFromPlayers) => run((m) => saveZone(m, { id: z.id, hiddenFromPlayers }).map)} />
+                  <button type="button" className={iconButton} aria-label={t('Delete')} title={t('Delete')} onClick={() => run((m) => removeZone(m, z.id))}><DeleteIcon className="w-4 h-4" /></button>
+                </div>
+                <Slide label={t('Strength')} value={z.intensity} min={0.1} onChange={(intensity) => run((m) => saveZone(m, { id: z.id, intensity }).map)} />
+              </li>
+            ))}
+          </ul>
+        )}
       </Section>
 
       <Section title={t('How the board appears')}>
@@ -175,6 +213,19 @@ export const BoardPanel: React.FC<Props> = ({ mapData, setMapData, focusedHexId,
             >
               <DeleteIcon className="w-7 h-7" /> {t('Remove tile')}
             </button>
+          </div>
+          <div>
+            <p className="text-xs text-slate-400 mb-1">{t('Draw from hex to hex: drag over the map. Tunnels dig through rock and open into the caves they reach.')}</p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[...EDGE_FEATURE_IDS, null].map((feature) => (
+                <button
+                  key={feature ?? 'none'} type="button" title={feature ? t(EDGE_FEATURES[feature].hint) : t('Erase what joins the hexes you drag over.')} aria-pressed={isBrush({ kind: 'line', feature })} onClick={() => toggleBrush({ kind: 'line', feature })}
+                  className={`px-1.5 py-2 text-xs font-bold leading-tight rounded-md ${isBrush({ kind: 'line', feature }) ? 'bg-sky-950 ring-2 ring-sky-500 text-white' : 'text-slate-100 bg-slate-800 hover:bg-slate-700'}`}
+                >
+                  {feature ? t(EDGE_FEATURES[feature].label) : t('Erase line')}
+                </button>
+              ))}
+            </div>
           </div>
           {holes > 0 && <button type="button" className="btn btn-quiet w-full" onClick={() => run((m) => fillHexes(m, null).map)}>{t('Fill {count} empty hexes', { count: holes })}</button>}
           {problems.length > 0 && <p className="text-xs text-rose-300">{t('{count} edges do not match.', { count: problems.length })}</p>}

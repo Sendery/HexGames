@@ -72,6 +72,16 @@ test('an agent designs, edits and animates a tile board, and players do not see 
     await call(gm, 'save_board_object', { object: 'throne', hexId: '3,4', name: 'Secret throne', hiddenFromPlayers: true });
     await call(gm, 'save_board_overlay', { source: 'fire', target: { kind: 'hex', hexId: '4,4' }, name: 'Open fire' });
     await call(gm, 'save_board_overlay', { source: 'portal', target: { kind: 'hex', hexId: '3,4' }, name: 'Secret portal', hiddenFromPlayers: true });
+    await call(gm, 'save_board_zone', { kind: 'fire', hexIds: ['4,4', '5,4'], name: 'Open blaze' });
+    const secret = await call(gm, 'save_board_zone', { kind: 'poison', hexIds: ['3,4'], name: 'Secret fumes', hiddenFromPlayers: true });
+    assert.deepEqual((await call(gm, 'inspect_hex', { hexId: '3,4' })).ground.zones, ['poison']);
+    assert.equal((await raw(gm, 'save_board_zone', { kind: 'cheese', hexIds: ['3,4'] })).failed, true);
+    assert.equal((await raw(gm, 'save_board_zone', { kind: 'fire' })).failed, true);
+    assert.equal(openMap().stage!.zones!.find((z) => z.id === secret.zone.id)?.hiddenFromPlayers, true);
+    await call(gm, 'draw_board_line', { hexIds: ['2,2', '5,2'], line: 'rampart' });
+    assert.ok(Object.values(openMap().board!.tiles).some((p) => p.tile.startsWith('rampart')));
+    assert.deepEqual(problems(), []);
+    assert.equal((await raw(gm, 'draw_board_line', { hexIds: ['2,2', '5,2'], line: 'cheese' })).failed, true);
     await call(gm, 'play_board_effect', { effect: 'meteor', hexId: '5,5' });
     const snapshot = workspaceStore.getSnapshot();
     assert.equal(openMap().stage?.light, 'night');

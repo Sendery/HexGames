@@ -284,7 +284,7 @@ const corridorSet = (feature: 'tunnel' | 'hall', name: string, solid: TerrainId,
           shape('stairs', 'stairs down', [0], 'The corridor ends in stairs that go down.', { scene: 'hall-stairs', weight: 0.8, tags: ['corridor', feature, floor, 'stairs'] }),
           shape('trap', 'spike trap', [0, 3], 'Pressure plates and spikes across the corridor.', { scene: 'hall-trap', weight: 0.15, moveCost: 2, tags: ['corridor', feature, floor, 'trap', 'danger'] }),
         ]),
-    ...([['side', 0], ['half', 0], ['half', 1], ['wide', 0], ['wide', 1], ['wide', 2], ['cove', 1], ['cove', 2], ['pass', 0], ['fork', 0], ['fork', 1], ['hookl', 0], ['hookr', 2]] as [CornerPattern, number][]).map(([p, e]) => mouth(p, e)),
+    ...([['side', 0], ['half', 0], ['half', 1], ['wide', 0], ['wide', 1], ['wide', 2], ['cove', 0], ['cove', 1], ['cove', 2], ['cove', 3], ['pass', 0], ['fork', 0], ['fork', 1], ['hookl', 0], ['hookr', 2]] as [CornerPattern, number][]).map(([p, e]) => mouth(p, e)),
   ];
 };
 const corridorTiles = [

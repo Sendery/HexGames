@@ -25,7 +25,7 @@
 | | |
 | --- | --- |
 | 🗺️ **Map** | Events on hexes, regions, layers, measure, turn-by-turn playback |
-| 🧩 **Tile boards** | 248 pieces that fit together, 9 themes, living water, wind, lava and weather, entrances and effects made for a projector |
+| 🧩 **Tile boards** | 353 pieces that fit together (caves with tunnels, dungeons, walled towns, mountains), 9 themes, living water, wind, lava and weather, and 32 effects made for a projector |
 | 🕰️ **Timeline** | Schedule matrix, **Story flow** swimlanes, phases and alerts |
 | 📖 **Story** | Dialogue beats with voice and GIFs, the **Cast** with character sheets, and the written story in **Chapters** |
 | 📦 **Compendium** | **Items** and the **rule book**, with 125 starter rules on demand |
@@ -102,12 +102,12 @@ Pick an image (procedural, AI or upload), tune the hex grid, and start placing *
 
 ## 🧩 Tile boards
 
-**Setup › Tile board** builds a board from 248 documented pieces that always fit: classic RPG, deep forest, pirate islands, lost temple, caverns, dungeon, swamp, frozen north and inferno. Choose a theme and a seed, draw the board with one letter per hex, or paint terrain on the map and let the tiles around it adapt. Image maps keep working as before.
+**Setup › Tile board** builds a board from 353 documented pieces that always fit: classic RPG, deep forest, pirate islands, lost temple, caverns, dungeon, swamp, frozen north and inferno. Choose a theme and a seed, draw the board with one letter per hex, or paint terrain on the map and let the tiles around it adapt. Image maps keep working as before.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/tiles/board-overworld.webp" alt="Classic RPG board"><br><sub><b>Classic RPG</b>: coast, forests, snow, a ruined temple and roads</sub></td>
-<td width="50%"><img src="docs/tiles/board-caverns.webp" alt="Caverns board"><br><sub><b>Caverns</b>: lava, crystals and mushrooms light the walls</sub></td>
+<td width="50%"><img src="docs/tiles/board-overworld.webp" alt="Classic RPG board"><br><sub><b>Classic RPG</b>: coast, forests, mountains, snow, a walled town and roads</sub></td>
+<td width="50%"><img src="docs/tiles/board-caverns.webp" alt="Caverns board"><br><sub><b>Caverns</b>: tunnels join the caves; lava, crystals and mushrooms light the walls</sub></td>
 </tr>
 <tr>
 <td><img src="docs/tiles/entrance.webp" alt="Tiles falling from the ceiling"><br><sub><b>Entrances</b>: tiles fall from the ceiling and the whole board trembles</sub></td>
@@ -117,7 +117,9 @@ Pick an image (procedural, AI or upload), tune the hex grid, and start placing *
 
 - **Alive**: grass and trees sway, water and lava flow, clouds pass, fires flicker; day, dawn, dusk, night, cavern and infernal light; rain, storm, snow, fog, embers, fireflies, leaves and sandstorm.
 - **Entrances**: fall from the ceiling, rise, domino flip, fly in, whirlwind and magic, in five orders.
-- **Effects** on any hex: earthquake, shock wave, ripple, lightning, meteor, magic burst, birds, pit, pillar, flip, ghost (transparency) and dissolve.
+- **Effects** on any hex: earthquake, shock wave, ripple, lightning, meteor, magic burst, birds, pit, pillar, flip, ghost (transparency), dissolve, fire column, blaze, meteor shower, dragon, fissure, supernova, black hole that swallows tiles, tornado, waterfall, flood, tsunami, ice nova, poison cloud, summoning circle, ray of light, magic dome, chain lightning and falling stars.
+- **Zones** that stay: hexes on fire, flooded (the water spills over the border of the board), frozen or poisoned.
+- **Structures**: drag over the map to dig cave tunnels and dungeon corridors, or to raise city walls whose gates open where a path crosses.
 - **Objects** that appear by magic, also on a given turn, and **animated GIF overlays** on a hex, a region or the whole board: 16 built in, or yours.
 - **Projector screen** (`/?screen=board`): only the board, on black, with zoom, turn and mirror to match the table.
 
@@ -287,7 +289,7 @@ Or Streamable HTTP at `POST http://localhost:3000/mcp`.
 | --- | --- |
 | Navigation and UI | `navigate`, `select_hex`, `set_active_tool`, `set_layer_visibility`, `set_event_filters`, `set_timeline_filters`, `set_compendium_filters`, `control_viewport`, `open_event_editor`, `set_language` |
 | Map and events | `create_map`, `create_procedural_map`, `generate_ai_map`, `import_map_json`, `create_event` (`followUpOf`), `update_event`, `link_events`, `create_region`… |
-| Tile boards | `list_board_catalogue`, `create_tile_board`, `get_tile_board`, `paint_board_terrain`, `list_fitting_tiles`, `place_tile`, `set_board_stage`, `save_board_object`, `save_board_overlay`, `play_board_effect`… |
+| Tile boards | `list_board_catalogue`, `create_tile_board`, `get_tile_board`, `paint_board_terrain`, `draw_board_line`, `list_fitting_tiles`, `place_tile`, `set_board_stage`, `save_board_object`, `save_board_overlay`, `save_board_zone`, `play_board_effect`… |
 | Timeline | `set_active_turn`, `control_playback`, `get_story_flow`, `get_coordination_alerts`, `create_milestone`… |
 | Story | `set_event_dialogue`, `add_dialogue_line`, `generate_ai_dialogue`, `create_character`, `change_inventory`, `list_chapters`, `create_chapter`, `move_chapter`, `set_story_summary`… |
 | Compendium | `list_items`, `create_item`, `manage_item_tags`, `list_rules`, `create_rule`, `manage_rule_categories`, `load_starter_rules`… |

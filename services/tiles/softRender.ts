@@ -21,6 +21,8 @@ export interface SoftRenderInput {
   board: TileBoard;
   light: BoardLight;
   joints: number;
+  /** Colour (0-255) and strength laid over some hexes: zones on fire, flooded... */
+  tints?: Map<string, { color: [number, number, number]; amount: number }>;
   picture: (tileId: string) => TilePicture;
 }
 
@@ -93,6 +95,7 @@ export function* softRenderSteps(input: SoftRenderInput): Generator<void, Uint8A
     if (!pic) ready.set(def.id, (pic = prepare(input.picture(def.id), hexSize * 2)));
     const rot = base + (placed.rot * Math.PI) / 3, ca = Math.cos(rot), sa = Math.sin(rot), lift = placed.lift ?? 0, alpha = placed.opacity ?? 1;
     const { x: cx, y: cy } = hex.center;
+    const tint = input.tints?.get(hex.id);
     for (let y = Math.max(0, Math.floor(cy - hexSize)); y < Math.min(H, cy + hexSize); y++) {
       for (let x = Math.max(0, Math.floor(cx - hexSize)); x < Math.min(W, cx + hexSize); x++) {
         const dx = (x + 0.5 - cx) / hexSize, dy = (y + 0.5 - cy) / hexSize;
@@ -140,6 +143,10 @@ export function* softRenderSteps(input: SoftRenderInput): Generator<void, Uint8A
             nx *= 1 - k; ny *= 1 - k;
             spec[i] = def.fluid === 'ice' ? Math.pow(clamp(1 - Math.abs(fbm(wx * 2.2, wy * 2.2, 19, 4) - 0.5) * 6), 6) * 0.2 * fluid : ss(0.6, 0.8, fbm(wx * 1.2, wy * 1.2, 20, 4)) * 0.08 * k;
           }
+        }
+        if (tint) {
+          const k = tint.amount * (0.25 + 0.6 * ss(0.3, 0.7, fbm(wx * 2.1 + 5, wy * 2.1, 23, 4)));
+          r += (LINEAR[tint.color[0]] - r) * k; gr += (LINEAR[tint.color[1]] - gr) * k; b += (LINEAR[tint.color[2]] - b) * k;
         }
         col[i * 3] = r * alpha; col[i * 3 + 1] = gr * alpha; col[i * 3 + 2] = b * alpha;
         height[i] = h + lift;

@@ -62,5 +62,6 @@ sheet('catalogue', [
   ...TILES.filter((t) => t.family === 'roads').map((t) => ({ id: t.id })),
 ], 11);
 sheet('patterns', TILES.filter((t) => t.id.startsWith('sand-water-')).map((t) => ({ id: t.id })), 6);
+sheet('corridors', TILES.filter((t) => t.family === 'corridors' || t.tags.includes('rampart')).filter((t) => !/^hall-mouth/.test(t.id)).map((t) => ({ id: t.id })), 9);
 sheet('landmarks', TILES.filter((t) => t.family === 'landmarks').map((t) => ({ id: t.id })), 9);
 objects();

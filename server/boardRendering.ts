@@ -6,7 +6,7 @@ import jpeg from 'jpeg-js';
 import type { MapData } from '../types';
 import { tileAssetPaths } from '../services/tiles/catalog';
 import { softRender, softRenderSteps, SoftRenderInput, TilePicture } from '../services/tiles/softRender';
-import { stageOf } from '../services/tiles/stage';
+import { BOARD_ZONES, stageOf } from '../services/tiles/stage';
 import { WorkspaceStore } from './workspaceStore';
 
 /**
@@ -32,18 +32,23 @@ function picture(id: string): TilePicture {
   return out;
 }
 
+/** Zones everybody can see on every turn; the others would give secrets away in the still picture. */
+const openZones = (map: MapData) => (stageOf(map).zones ?? []).filter((z) => !z.hiddenFromPlayers && !z.turnActivation);
+
 const baked = new Map<string, string>();
 const keyOf = (map: MapData) => {
   const { light, joints } = stageOf(map);
   const { hexSize, imageWidth, imageHeight, orientation } = map.config;
-  return createHash('sha1').update(JSON.stringify([map.board?.tiles, light, joints, hexSize, imageWidth, imageHeight, orientation, map.hexes.length])).digest('hex');
+  return createHash('sha1').update(JSON.stringify([map.board?.tiles, light, joints, hexSize, imageWidth, imageHeight, orientation, map.hexes.length, openZones(map).map((z) => [z.kind, z.intensity, z.hexIds])])).digest('hex');
 };
 
 function inputOf(map: MapData): SoftRenderInput {
   const { hexSize, imageWidth: width, imageHeight: height, orientation = 'pointy' } = map.config;
   if (width * height > 9e6) throw new Error('The board is too large to draw.');
   const { light, joints } = stageOf(map);
-  return { hexes: map.hexes, orientation, hexSize, width, height, board: map.board!, light, joints, picture };
+  const tints: SoftRenderInput['tints'] = new Map();
+  for (const z of openZones(map)) for (const id of z.hexIds) tints.set(id, { color: BOARD_ZONES.find((k) => k.id === z.kind)!.tint, amount: z.intensity });
+  return { tints, hexes: map.hexes, orientation, hexSize, width, height, board: map.board!, light, joints, picture };
 }
 function keep(key: string, rgb: Uint8Array, { width, height }: SoftRenderInput): string {
   const rgba = Buffer.alloc(width * height * 4, 255);

@@ -19,7 +19,7 @@ Everything needed to design a board without looking at a single picture. The sou
             corner 1                 edge 5: corner 5 → 0, right
 ```
 
-**Edges and sockets.** Edge `i` goes from corner `i` to corner `i+1` and faces neighbour `i`; the opposite edge is `i+3`. Its socket reads `terrainA>terrainB`, plus `+path` or `+river` when one crosses it. **Two tiles fit when one socket is the other reversed**: `grass>sand` fits `sand>grass`, and `grass>grass+path` fits itself.
+**Edges and sockets.** Edge `i` goes from corner `i` to corner `i+1` and faces neighbour `i`; the opposite edge is `i+3`. Its socket reads `terrainA>terrainB`, plus `+path`, `+river`, `+rampart`, `+tunnel` or `+hall` when one crosses it. **Two tiles fit when one socket is the other reversed**: `grass>sand` fits `sand>grass`, and `grass>grass+path` fits itself.
 
 **Rotation.** Rotation `k` (0 to 5) moves corner and edge `i` to `i+k`, 60 degrees clockwise each. All tiles can be turned: the light is calculated afterwards, so shadows always agree.
 
@@ -31,6 +31,7 @@ grass ─┬─ forest
        ├─ temple ─── abyss
        ├─ swamp
        ├─ snow ───── ice
+       ├─ peaks
        └─ cave ──┬── rock
                  ├── lava
                  └── dungeon ── wall
@@ -38,7 +39,17 @@ grass ─┬─ forest
 
 To go from forest to water you need grass and sand in between. Painting, sketches and the generator add those steps by themselves.
 
-**Paths and rivers** run only on plain grass and always cross an edge in the middle, so any path meets any other.
+**Lines** always cross an edge in the middle, so any path meets any other. Each kind needs its own ground on both corners of the edge:
+
+| Line | Runs through | Good for |
+| --- | --- | --- |
+| `path` | grass | Roads. Over a river it becomes a bridge, through a city wall it becomes a gate |
+| `river` | grass | Water from a spring to the beach |
+| `rampart` | grass | City walls, forts, borders |
+| `tunnel` | rock | Corridors between caves |
+| `hall` | wall | Corridors between dungeon rooms |
+
+**Mouths.** A corridor opens into a room through a tile that mixes floor and solid ground and carries the corridor on one of its solid edges (`tunnel-mouth-side-0`, `hall-mouth-half-1`...). There is one for every pattern and edge, so any corridor can reach any room.
 
 ## Make a board
 
@@ -46,7 +57,9 @@ To go from forest to water you need grass and sand in between. Painting, sketche
 | --- | --- |
 | A finished board | `create_tile_board` with `theme` and, if you want to repeat it, `seed` |
 | My own design | `create_tile_board` with `sketch` |
-| Change a zone | `paint_board_terrain`: the tiles around it adapt |
+| Change an area | `paint_board_terrain`: the tiles around it adapt |
+| Dig a corridor, raise a city wall, trace a road | `draw_board_line` with the hexes in order. Mouths, gates and bridges appear by themselves |
+| Set a place on fire, flood it, freeze it | `save_board_zone` |
 | A village right here | `list_fitting_tiles` (`tag: "landmark"`), then `place_tile` |
 | Check it | `get_tile_board`: one letter per hex, landmarks and `problems` |
 | A detailed place inside the adventure | `create_tile_board` with `encounter` |
@@ -66,16 +79,35 @@ A sketch has one letter per hex and one string per row; a dot leaves a hole. On 
 
 If something cannot be placed as asked, the answer explains it in `notes`; the board is always valid.
 
+### Structures
+
+**Caverns with corridors.** Draw caves as patches of `c` in a mass of `r` and join them with `tunnels`:
+
+```json
+{
+  "rows": ["rrrrrrrrrr", "rccrrrrccr", "rccrrrrccr", "rrrrrrrrrr", "rrrccrrrrr", "rrrrrrrrrr"],
+  "tunnels": [["2,1", "3,1", "4,1", "5,1", "6,1", "7,1"], ["4,1", "4,2", "4,3", "4,4"]]
+}
+```
+
+**Dungeons** work the same way with `d` in `k` and `halls`.
+
+**A walled town.** Draw a `rampart` through the six neighbours of a hex and repeat the first one to close the ring. Put `castle`, `town` or `market` in the middle, then draw a `path` from the middle outwards: it opens the gate. Larger rings work too, with several hexes of houses inside.
+
+**Zoomed-out maps.** `peaks` paints mountain ranges, and `city`, `castle`, `lake`, `pyramid` or `dragon-lair` show a whole place on one hex. The `overworld` theme mixes all of them.
+
+![Corridors and city walls](tiles/corridors.jpg)
+
 ### Themes
 
 <!-- themes:start -->
 | Theme | Name | What it looks like |
 | --- | --- | --- |
-| `overworld` | Classic RPG | A small continent: coast, forests, a snowy north, a ruined temple, roads and a castle. |
+| `overworld` | Classic RPG | A small continent: coast, forests, mountains, a snowy north, a ruined temple, roads and walled towns. |
 | `greenwood` | Deep forest | Dense woods with clearings, a river, paths and hidden places. |
 | `islands` | Pirate islands | An archipelago with beaches, palm groves, wrecks and something in the deep. |
 | `temple` | Lost temple | Ruins swallowed by the jungle, around a bottomless chasm. |
-| `caverns` | Caverns | Connected caves with crystals, pools and a vein of lava. |
+| `caverns` | Caverns | Caves joined by tunnels, with crystals, pools, a mine and a vein of lava. |
 | `dungeon` | Dungeon | Rooms, corridors and doors. |
 | `swamp` | Swamp | Stagnant water, dead trees and a witch. |
 | `frost` | Frozen north | Snowfields, pines and a frozen lake. |
@@ -89,7 +121,7 @@ Movement is the cost to enter; "no" cannot be entered.
 <!-- terrains:start -->
 | Letter | Terrain | Blends with | Movement |
 | --- | --- | --- | --- |
-| `g` | `grass` | `forest`, `sand`, `temple`, `swamp`, `snow`, `cave` | 1 |
+| `g` | `grass` | `forest`, `sand`, `temple`, `swamp`, `snow`, `cave`, `peaks` | 1 |
 | `f` | `forest` | `grass` | 2 |
 | `s` | `sand` | `grass`, `water` | 1 |
 | `w` | `water` | `sand` | no |
@@ -103,6 +135,7 @@ Movement is the cost to enter; "no" cannot be entered.
 | `l` | `lava` | `cave` | no |
 | `d` | `dungeon` | `cave`, `wall` | 1 |
 | `k` | `wall` | `dungeon` | no |
+| `p` | `peaks` | `grass` | 4 |
 <!-- terrains:end -->
 
 ## The catalogue
@@ -130,7 +163,7 @@ Movement is the cost to enter; "no" cannot be entered.
 | `cove` | 0, 1, 2, 3, 4 | all corners but one |
 <!-- patterns:end -->
 
-### Paths and rivers
+### Paths, rivers and city walls
 
 <!-- roads:start -->
 | Tile | Name | Edges | What it is |
@@ -152,7 +185,48 @@ Movement is the cost to enter; "no" cannot be entered.
 | `river-fork` | River, fork | 0 river, 2 river, 4 river | Two streams join into one. |
 | `river-bridge` | Bridge over the river | 0 river, 1 path, 3 river, 4 path | A plank bridge carries the path (edges 1 and 4) over the river (edges 0 and 3). |
 | `river-mouth` | River mouth | 3 river | The river (edge 3) sinks into a lagoon behind the beach (edge 0). |
+| `rampart-end` | City wall, end tower | 0 rampart | The wall stops at a round tower. |
+| `rampart-straight` | City wall, straight | 0 rampart, 3 rampart | Battlements between two opposite edges. |
+| `rampart-tower` | City wall with a tower | 0 rampart, 3 rampart | A straight wall with a tower in the middle. |
+| `rampart-curve` | City wall, wide curve | 0 rampart, 2 rampart | Joins two edges with one between them. Six of them close a ring. |
+| `rampart-houses` | City wall with houses | 0 rampart, 2 rampart | A wide curve with houses sheltered on the side of edge 1. |
+| `rampart-bend` | City wall, tight bend | 0 rampart, 1 rampart | Joins two neighbouring edges. |
+| `rampart-fork` | City wall, three ways | 0 rampart, 2 rampart, 4 rampart | Three walls meet at a tower. |
+| `rampart-gate` | City gate, straight | 0 rampart, 1 path, 3 rampart, 4 path | A gatehouse: the path (edges 1 and 4) goes through the wall (edges 0 and 3). |
+| `rampart-gate-curve` | City gate, wide curve | 0 rampart, 1 path, 2 rampart, 4 path | A gatehouse in a curved wall (edges 0 and 2); the path uses edges 1 and 4. |
 <!-- roads:end -->
+
+### Corridors
+
+<!-- corridors:start -->
+| Tile | Edges | What it is |
+| --- | --- | --- |
+| `tunnel-end` | 0 | The corridor ends in a small chamber. |
+| `tunnel-straight` | 0, 3 | Joins two opposite edges. |
+| `tunnel-curve` | 0, 2 | Joins two edges with one between them. |
+| `tunnel-bend` | 0, 1 | Joins two neighbouring edges. |
+| `tunnel-fork` | 0, 2, 4 | Three exits, evenly spread, around a small chamber. |
+| `tunnel-tee-left` | 0, 1, 3 | A straight corridor with an exit next to edge 0. |
+| `tunnel-tee-right` | 0, 2, 3 | A straight corridor with an exit next to edge 3. |
+| `tunnel-trident` | 0, 1, 2 | Three neighbouring exits. |
+| `tunnel-cross` | 0, 1, 3, 4 | Two corridors that cross. |
+| `tunnel-hub` | 0, 1, 2, 3, 4, 5 | A chamber with an exit on every edge. |
+| `tunnel-mine` | 0, 3 | Rails and a cart full of ore. |
+| `tunnel-web` | 0, 2 | A giant spider waits behind its webs. |
+| `hall-end` | 0 | The corridor ends in a small chamber. |
+| `hall-straight` | 0, 3 | Joins two opposite edges. |
+| `hall-curve` | 0, 2 | Joins two edges with one between them. |
+| `hall-bend` | 0, 1 | Joins two neighbouring edges. |
+| `hall-fork` | 0, 2, 4 | Three exits, evenly spread, around a small chamber. |
+| `hall-tee-left` | 0, 1, 3 | A straight corridor with an exit next to edge 0. |
+| `hall-tee-right` | 0, 2, 3 | A straight corridor with an exit next to edge 3. |
+| `hall-trident` | 0, 1, 2 | Three neighbouring exits. |
+| `hall-cross` | 0, 1, 3, 4 | Two corridors that cross. |
+| `hall-hub` | 0, 1, 2, 3, 4, 5 | A chamber with an exit on every edge. |
+| `hall-door` | 0, 3 | An iron-bound door across the corridor. |
+| `hall-stairs` | 0 | The corridor ends in stairs that go down. |
+| `hall-trap` | 0, 3 | Pressure plates and spikes across the corridor. |
+<!-- corridors:end -->
 
 ### Landmarks
 
@@ -202,6 +276,27 @@ Movement is the cost to enter; "no" cannot be entered.
 | `frozen-pines` | Snowy pines | snow | - | 2, blocks sight | nature, cover | Pine trees loaded with snow. |
 | `ice-spires` | Ice spires | ice | - | 3 | magic, cover | Blue ice spikes. |
 | `mountain` | Snowy peak | snow | - | no, blocks sight | height | A mountain that cannot be crossed. |
+| `city` | Walled city | grass | 0, 3 | 1, blocks sight | settlement, fort, overview | Seen from far above: walls, towers and dozens of roofs. Its gates open to edges 0 and 3. |
+| `town` | Crowded town | grass | - | 2, blocks sight | settlement | Houses on every corner around a well: fills the inside of your own city walls. |
+| `market` | Market square | grass | - | 1 | settlement, trade | Stalls with striped awnings around a fountain. |
+| `cathedral` | Cathedral | grass | - | 1, blocks sight | settlement, holy | A great church with two spires. |
+| `arena` | Arena | grass | 0, 3 | 1 | boss | A ring of stone stands around the sand. Its gates open to edges 0 and 3. |
+| `lake` | Lake | grass | - | 3 | rest, nature | A lake with reeds and a rowing boat. |
+| `pyramid` | Pyramid | sand | - | 2, blocks sight | height, boss | A golden-tipped pyramid with a dark door. |
+| `lighthouse` | Lighthouse | sand | - | 1, blocks sight | light, pirates | A striped tower with a lamp that burns all night. |
+| `pier` | Harbour | water + sand | - | 1 | pirates, ship, settlement | A pier with a moored ship. The sea is on edge 0. |
+| `mine` | Mine entrance | peaks + grass | - | 4 | travel, loot | Rails come out of the mountain on edges 0 to 1; the way in faces edge 4. |
+| `dragon-lair` | Dragon lair | peaks | - | 4, blocks sight | boss, danger, loot, height | A red dragon asleep on its gold, high on a summit. |
+| `ice-palace` | Ice palace | snow | - | 2, blocks sight | fort, boss, magic | Six frozen towers around a blue keep. |
+| `sunken-ruins` | Sunken ruins | swamp | - | 2 | magic, cover | A drowned courtyard with a rune that still glows. |
+| `abyss-bridge` | Bridge over the abyss | temple + abyss | - | 1 | bridge, light | A stone bridge with blue torches between edges 0 and 3. |
+| `floating-shrine` | Floating shrine | abyss | - | no | magic, height | An island with a small temple, hanging over the void. |
+| `lava-bridge` | Bridge over lava | cave + lava | - | 1 | bridge, fire | A stone bridge with torches between edges 0 and 3. |
+| `spider-nest` | Spider nest | cave | - | 2 | danger, boss | Cocoons, a web and its owner. |
+| `goblin-camp` | Goblin camp | cave | - | 1 | danger, fire, settlement | Hide tents and skulls on poles around a fire. |
+| `throne-room` | Throne room | dungeon | - | 1 | boss, cover | A carpet between columns leads to the throne. |
+| `prison` | Prison | dungeon | - | 1 | cover, undead | Two rows of cells. |
+| `summoning` | Summoning circle | dungeon | - | 1 | magic, fire, boss | A burning pentagram around a horned skull. |
 <!-- landmarks:end -->
 
 ### Objects
@@ -297,6 +392,31 @@ The stage belongs to the map and also works on image maps (`set_board_stage` wit
 - `flip`: The hexes turn over in the air.
 - `ghost`: The hexes fade until the table shows through, then return.
 - `dissolve`: The hexes burn away and are made again.
+- `firecolumn`: A pillar of fire rises from the hex up to the ceiling.
+- `blaze`: Fire spreads from the hex, burns and dies out. For fire that stays, use a zone.
+- `meteors`: Fireballs rain around the hex and leave it burning.
+- `dragon`: A dragon flies over the hex and burns everything on its way.
+- `fissure`: The ground cracks open and lava shows below.
+- `supernova`: A star gathers light over the hex and blows up.
+- `blackhole`: It bends the light, swallows the tiles around it and gives them back.
+- `tornado`: A whirlwind wanders around the hex and lifts the tiles.
+- `waterfall`: Water falls from the ceiling on the hex, spreads and runs over the border.
+- `flood`: Water covers the whole board and spills over its borders.
+- `tsunami`: A huge wave crosses the board from side to side.
+- `freeze`: Ice bursts from the hex, freezes the ground and melts.
+- `toxic`: Green fumes spread from the hex.
+- `summon`: Rune circles are drawn over the hex and the tiles float.
+- `ray`: A golden beam comes down on the hex.
+- `dome`: A dome of force covers the hexes.
+- `chain`: A bolt jumps from hex to hex.
+- `starfall`: Blue stars rain and burst into sparkles.
+
+**Zones**
+
+- `fire`: Flames over burnt ground.
+- `water`: Water over the ground; it spills over the border of the board.
+- `ice`: Ice and frost.
+- `poison`: Green fumes and bubbles.
 
 **Built-in overlays**
 

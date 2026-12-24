@@ -355,9 +355,9 @@ def rampart(S):
         inner = edge_dir(1)
         for k in range(300):
             p = R.uniform(-.75, .75, 2)
-            if p @ inner < .28 or max(p @ edge_dir(i) for i in range(6)) > AP - .1 or not S.clear(*p, .13):
+            if p @ inner < .22 or max(p @ edge_dir(i) for i in range(6)) > AP - .08 or not S.clear(*p, .075):
                 continue
-            S.put(house(R.uniform(.18, .24), .14, R, rgb(roofs[R.integers(5)])), *p, a=R.uniform(0, 3), r=.12)
+            S.put(house(R.uniform(.14, .18), .11, R, rgb(roofs[R.integers(5)])), *p, a=R.uniform(0, 3), r=.075)
 
 
 def corridor_things(S):
@@ -1428,7 +1428,7 @@ def lm_spider_nest(S):
 def lm_goblin_camp(S):
     R = S.rng
     S.put(campfire(.1, R), 0, 0, r=.17)
-    for a, c in ((.4, "#6b5a3a"), (1.9, "#5d4a33"), (3.5, "#70603f"), (5.0, "#58482f")):
+    for a, c in ((.4, "#8f3f28"), (1.9, "#a5702f"), (3.5, "#7d2f2a"), (5.0, "#5f6a3a")):
         x, y = np.cos(a) * .45, np.sin(a) * .45
         S.put(join([cone(.19, .26, rgb(c), 9)] + [between((np.cos(b) * .19, np.sin(b) * .19, 0), (-np.cos(b) * .03, -np.sin(b) * .03, .32), .009, .006, BONE, 5) for b in np.linspace(0, TAU, 8)[:-1]] + [box(.07, .02, .1, rgb("#120d0a")).move(0, -.15)]), x, y, a=a - 1.57, r=.2)
     for a in np.linspace(0, TAU, 7)[:-1] + 1.1:
@@ -1651,7 +1651,7 @@ def _cloth(R):
 
 # --- entry points ---------------------------------------------------------------------------------
 
-RESERVE = dict(village=0, castle=.6, camp=.36, watchtower=.27, windmill=.26, farm=0, hill=0, meadow=0, graveyard=0, city=.66, lighthouse=0, arena=.64, market=0, town=0, cathedral=0, lake=0)
+RESERVE = dict(village=0, castle=.6, camp=.36, watchtower=.27, windmill=.26, farm=0, hill=0, meadow=0, graveyard=0, city=.66, lighthouse=0, arena=.64, market=0, town=0, cathedral=0, lake=.57)
 RESERVE["dragon-lair"] = .5
 RESERVE["standing-stones"] = .25
 

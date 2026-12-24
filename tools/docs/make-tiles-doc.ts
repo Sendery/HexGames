@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { BOARD_OBJECTS, CORNER_PATTERNS, TERRAIN_IDS, TERRAINS, TILES } from '../../services/tiles/catalog';
 import { BOARD_THEMES } from '../../services/tiles/generator';
-import { BOARD_EFFECTS, BOARD_LIGHTS, BOARD_WEATHERS, ENTRANCE_ORDERS, ENTRANCE_STYLES, OVERLAY_LIBRARY } from '../../services/tiles/stage';
+import { BOARD_EFFECTS, BOARD_LIGHTS, BOARD_WEATHERS, BOARD_ZONES, ENTRANCE_ORDERS, ENTRANCE_STYLES, OVERLAY_LIBRARY } from '../../services/tiles/stage';
 
 const file = new URL('../../docs/tiles.md', import.meta.url);
 const table = (head: string[], rows: string[][]) =>
@@ -19,6 +19,10 @@ const parts: Record<string, string> = {
   roads: table(['Tile', 'Name', 'Edges', 'What it is'], TILES.filter((t) => t.family === 'roads').map((t) => [
     code(t.id), t.label, t.features.flatMap((f, i) => (f ? [`${i} ${f}`] : [])).join(', '), t.description,
   ])),
+  // tunnels and halls have the same shapes, so one table explains both
+  corridors: table(['Tile', 'Edges', 'What it is'], TILES.filter((t) => t.family === 'corridors' && !t.tags.includes('mouth')).map((t) => [
+    code(t.id), t.features.flatMap((f, i) => (f ? [String(i)] : [])).join(', '), t.description,
+  ])),
   landmarks: table(['Tile', 'Name', 'Terrain', 'Paths', 'Movement', 'Tags', 'What it is'], TILES.filter((t) => t.family === 'landmarks').map((t) => [
     code(t.id), t.label, [...new Set(t.corners)].join(' + '), t.features.flatMap((f, i) => (f ? [String(i)] : [])).join(', ') || '-',
     `${move(t)}${t.blocksSight ? ', blocks sight' : ''}`, t.tags.filter((x) => x !== 'landmark' && !t.corners.includes(x as never)).join(', '), t.description,
@@ -26,7 +30,7 @@ const parts: Record<string, string> = {
   objects: table(['Object', 'Name', 'Tags'], BOARD_OBJECTS.map((o) => [code(o.id), o.label, o.tags.join(', ')])),
   stage: [
     ['Light', BOARD_LIGHTS], ['Weather', BOARD_WEATHERS], ['Entrance style', ENTRANCE_STYLES], ['Entrance order', ENTRANCE_ORDERS],
-    ['Effects', BOARD_EFFECTS], ['Built-in overlays', OVERLAY_LIBRARY],
+    ['Effects', BOARD_EFFECTS], ['Zones', BOARD_ZONES], ['Built-in overlays', OVERLAY_LIBRARY],
   ].map(([title, list]) => `**${title as string}**\n\n${(list as { id: string; hint: string }[]).map((o) => `- ${code(o.id)}: ${o.hint}`).join('\n')}`).join('\n\n'),
 };
 

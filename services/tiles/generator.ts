@@ -2,7 +2,7 @@ import type { BoardStage, HexOrientation, TileBoard, TilePlacement } from '../..
 import { createRng } from '../proceduralCore';
 import { fbm } from './noise';
 import type { Hex } from '../../types';
-import { EdgeFeature, TERRAINS, TERRAIN_IDS, TerrainId, TILE_BY_ID } from './catalog';
+import { EdgeFeature, TERRAINS, TERRAIN_IDS, TerrainId, TILE_BY_ID, EDGE_FEATURES } from './catalog';
 import {
   BoardShape, buildTopology, cornerHex, opposite, pickTile, readBoard, rotated, settleCorners, terrainDistance, tilesFor, Topology,
 } from './layout';
@@ -24,24 +24,24 @@ export interface BoardTheme {
 }
 
 export const BOARD_THEMES: BoardTheme[] = [
-  { id: 'overworld', label: 'Classic RPG', description: 'A small continent: coast, forests, a snowy north, a ruined temple, roads and a castle.', swatch: '#7aa04a',
-    stage: { light: 'day' }, landmarks: ['castle', 'village', 'altar', 'mountain', 'windmill', 'watchtower', 'galleon', 'farm', 'great-tree', 'camp', 'standing-stones', 'treasure', 'frozen-pines', 'reef'], objects: [] },
+  { id: 'overworld', label: 'Classic RPG', description: 'A small continent: coast, forests, mountains, a snowy north, a ruined temple, roads and walled towns.', swatch: '#7aa04a',
+    stage: { light: 'day' }, landmarks: ['castle', 'city', 'village', 'altar', 'mountain', 'dragon-lair', 'windmill', 'lake', 'pier', 'watchtower', 'galleon', 'arena', 'mine', 'farm', 'great-tree', 'cathedral', 'camp', 'lighthouse', 'standing-stones', 'treasure', 'ice-palace', 'hill', 'frozen-pines', 'reef', 'market', 'pyramid'], objects: [] },
   { id: 'greenwood', label: 'Deep forest', description: 'Dense woods with clearings, a river, paths and hidden places.', swatch: '#2f5d2c',
-    stage: { light: 'dawn', weather: 'leaves', weatherAmount: 0.35 }, landmarks: ['village', 'great-tree', 'glade', 'cabin', 'watchtower', 'standing-stones', 'camp', 'hill', 'meadow', 'graveyard'], objects: [] },
+    stage: { light: 'dawn', weather: 'leaves', weatherAmount: 0.35 }, landmarks: ['village', 'great-tree', 'glade', 'cabin', 'lake', 'hill', 'watchtower', 'standing-stones', 'camp', 'mine', 'meadow', 'graveyard'], objects: [] },
   { id: 'islands', label: 'Pirate islands', description: 'An archipelago with beaches, palm groves, wrecks and something in the deep.', swatch: '#1f8fae',
-    stage: { light: 'day', wind: 0.7 }, landmarks: ['galleon', 'kraken', 'treasure', 'palms', 'shipwreck', 'reef', 'camp', 'palms', 'hill', 'reef'], objects: [] },
+    stage: { light: 'day', wind: 0.7 }, landmarks: ['galleon', 'kraken', 'pier', 'lighthouse', 'treasure', 'palms', 'shipwreck', 'reef', 'camp', 'palms', 'hill', 'reef'], objects: [] },
   { id: 'temple', label: 'Lost temple', description: 'Ruins swallowed by the jungle, around a bottomless chasm.', swatch: '#b9a986',
-    stage: { light: 'dusk', weather: 'fireflies', weatherAmount: 0.5 }, landmarks: ['ziggurat', 'altar', 'idol', 'columns', 'braziers', 'great-tree', 'columns', 'glade', 'standing-stones'], objects: ['statue', 'brazier'] },
-  { id: 'caverns', label: 'Caverns', description: 'Connected caves with crystals, pools and a vein of lava.', swatch: '#6d6058',
-    stage: { light: 'cavern', cloudShadows: false, weather: 'none' }, landmarks: ['dragon-bones', 'crystals', 'mushrooms', 'cave-pool', 'crystals', 'stalagmites', 'mushrooms', 'stalagmites'], objects: ['crystal'] },
+    stage: { light: 'dusk', weather: 'fireflies', weatherAmount: 0.5 }, landmarks: ['ziggurat', 'abyss-bridge', 'altar', 'floating-shrine', 'idol', 'columns', 'braziers', 'great-tree', 'columns', 'glade', 'standing-stones'], objects: ['statue', 'brazier'] },
+  { id: 'caverns', label: 'Caverns', description: 'Caves joined by tunnels, with crystals, pools, a mine and a vein of lava.', swatch: '#6d6058',
+    stage: { light: 'cavern', cloudShadows: false, weather: 'none' }, landmarks: ['dragon-bones', 'spider-nest', 'crystals', 'goblin-camp', 'mushrooms', 'cave-pool', 'lava-bridge', 'crystals', 'stalagmites', 'mushrooms', 'stalagmites'], objects: ['crystal'] },
   { id: 'dungeon', label: 'Dungeon', description: 'Rooms, corridors and doors.', swatch: '#5d5c66',
-    stage: { light: 'cavern', cloudShadows: false }, landmarks: ['dungeon-portal', 'dungeon-chest', 'dungeon-library', 'dungeon-spikes', 'dungeon-pillars', 'dungeon-chest'], objects: ['barrels', 'skulls'] },
+    stage: { light: 'cavern', cloudShadows: false }, landmarks: ['throne-room', 'dungeon-portal', 'prison', 'dungeon-chest', 'summoning', 'dungeon-library', 'dungeon-spikes', 'dungeon-pillars', 'dungeon-chest'], objects: ['barrels', 'skulls'] },
   { id: 'swamp', label: 'Swamp', description: 'Stagnant water, dead trees and a witch.', swatch: '#4d5a35',
-    stage: { light: 'dusk', weather: 'fog', weatherAmount: 0.45, wind: 0.2 }, landmarks: ['witch-hut', 'dead-trees', 'graveyard', 'dead-trees', 'standing-stones', 'glade', 'dead-trees'], objects: ['cauldron'] },
+    stage: { light: 'dusk', weather: 'fog', weatherAmount: 0.45, wind: 0.2 }, landmarks: ['witch-hut', 'sunken-ruins', 'dead-trees', 'graveyard', 'dead-trees', 'standing-stones', 'glade', 'dead-trees'], objects: ['cauldron'] },
   { id: 'frost', label: 'Frozen north', description: 'Snowfields, pines and a frozen lake.', swatch: '#cfe3f0',
-    stage: { light: 'day', weather: 'snow', weatherAmount: 0.5 }, landmarks: ['mountain', 'ice-spires', 'frozen-pines', 'mountain', 'cabin', 'frozen-pines', 'camp', 'frozen-pines', 'watchtower'], objects: [] },
+    stage: { light: 'day', weather: 'snow', weatherAmount: 0.5 }, landmarks: ['ice-palace', 'mountain', 'ice-spires', 'frozen-pines', 'mountain', 'cabin', 'frozen-pines', 'camp', 'frozen-pines', 'watchtower'], objects: [] },
   { id: 'inferno', label: 'Inferno', description: 'Islands of rock in a sea of lava.', swatch: '#ff6a1c',
-    stage: { light: 'infernal', cloudShadows: false, weather: 'embers', weatherAmount: 0.7 }, landmarks: ['volcano', 'dragon-bones', 'crystals', 'stalagmites', 'volcano', 'stalagmites'], objects: ['skulls'] },
+    stage: { light: 'infernal', cloudShadows: false, weather: 'embers', weatherAmount: 0.7 }, landmarks: ['volcano', 'lava-bridge', 'dragon-bones', 'goblin-camp', 'crystals', 'stalagmites', 'volcano', 'stalagmites'], objects: ['skulls'] },
 ];
 export const THEME_BY_ID: ReadonlyMap<string, BoardTheme> = new Map(BOARD_THEMES.map((t) => [t.id, t]));
 
@@ -152,30 +152,36 @@ function route(d: Draft, from: number, goal: (h: number) => boolean, f: EdgeFeat
   return false;
 }
 
+/** Which walkable area every hex belongs to (corridors that already exist do not count). */
+function areas(d: Draft): { group: Map<number, number>; sizes: number[] } {
+  const group = new Map<number, number>();
+  const sizes: number[] = [];
+  d.topo.cells.forEach((_, start) => {
+    if (group.has(start) || !d.walkable(start)) return;
+    const id = sizes.length;
+    const stack = [start];
+    group.set(start, id);
+    let size = 0;
+    while (stack.length) {
+      const h = stack.pop()!;
+      size++;
+      d.topo.neighbours[h].forEach((n, e) => {
+        if (n < 0 || group.has(n) || !d.walkable(n)) return;
+        const c = d.topo.corners[h];
+        if (![c[e], c[(e + 1) % 6]].some((k) => TERRAINS[d.corners[k]].walkable)) return;
+        group.set(n, id);
+        stack.push(n);
+      });
+    }
+    sizes.push(size);
+  });
+  return { group, sizes };
+}
+
 /** Open the smallest passages that make every walkable area reachable. */
 function connect(d: Draft, floor: TerrainId) {
   for (let guard = 0; guard < 30; guard++) {
-    const group = new Map<number, number>();
-    const sizes: number[] = [];
-    d.topo.cells.forEach((_, start) => {
-      if (group.has(start) || !d.walkable(start)) return;
-      const id = sizes.length;
-      const stack = [start];
-      group.set(start, id);
-      let size = 0;
-      while (stack.length) {
-        const h = stack.pop()!;
-        size++;
-        d.topo.neighbours[h].forEach((n, e) => {
-          if (n < 0 || group.has(n) || !d.walkable(n)) return;
-          const c = d.topo.corners[h];
-          if (![c[e], c[(e + 1) % 6]].some((k) => TERRAINS[d.corners[k]].walkable)) return;
-          group.set(n, id);
-          stack.push(n);
-        });
-      }
-      sizes.push(size);
-    });
+    const { group, sizes } = areas(d);
     if (sizes.length < 2) return;
     const main = sizes.indexOf(Math.max(...sizes));
     // breadth-first from the largest area to the nearest other one, then carve that corridor
@@ -197,8 +203,49 @@ function connect(d: Draft, floor: TerrainId) {
   }
 }
 
+/**
+ * Join the walkable areas with corridors through solid ground, then add a few loops and dead ends.
+ * Returns false, leaving the board as it was, when some area cannot be reached that way.
+ */
+function burrow(d: Draft, f: 'tunnel' | 'hall', branches: number): boolean {
+  const { group, sizes } = areas(d);
+  const before = d.features.map((x) => [...x]);
+  const dist = (a: number, b: number) => Math.hypot(d.grid.hexes[a].center.x - d.grid.hexes[b].center.x, d.grid.hexes[a].center.y - d.grid.hexes[b].center.y);
+  const unit = dist(0, d.topo.neighbours[0].find((n) => n >= 0) ?? 0) || 1;
+  const cost = () => 0.7 + d.rng() * 0.8;
+  const mouths = [...group.keys()].filter((h) => [0, 1, 2, 3, 4, 5].some((e) => d.topo.neighbours[h][e] >= 0 && d.can(h, [e], f)));
+  const joined = new Set([sizes.indexOf(Math.max(...sizes))]);
+  while (joined.size < sizes.length) {
+    const inside = mouths.filter((h) => joined.has(group.get(h)!));
+    const pairs = mouths.filter((h) => !joined.has(group.get(h)!))
+      .map((h) => ({ h, near: Math.min(...inside.map((x) => dist(x, h))) }))
+      .sort((a, b) => a.near - b.near).slice(0, 12);
+    const start = pairs.find(({ h }) => route(d, h, (g) => joined.has(group.get(g) ?? -1), f, cost));
+    if (!start) { d.features = before; return false; }
+    joined.add(group.get(start.h)!);
+  }
+  const solid = d.topo.cells.map((_, h) => h).filter((h) => d.interior(h) && d.isAll(h, EDGE_FEATURES[f].ground));
+  for (let i = 0; i < branches; i++) {
+    const h = d.pick(mouths.filter((m) => d.features[m].every((x) => !x)));
+    if (h === undefined) break;
+    // one in three is a loop to another part of the board, the rest end in the dark
+    const end = d.pick(solid.filter((x) => dist(x, h) > unit * 1.6 && dist(x, h) < unit * 4.5 && d.features[x].every((y) => !y)));
+    if (i % 3 === 0) route(d, h, (g) => group.has(g) && dist(g, h) > unit * 3.2, f, cost);
+    else if (end !== undefined) route(d, h, (g) => g === end, f, cost);
+  }
+  return true;
+}
+
+/** A walled town: ramparts on the six hexes around `h`. Roads that leave it open the gates. */
+function wallIn(d: Draft, h: number) {
+  const ring = d.topo.neighbours[h];
+  ring.forEach((n) => d.carve(n, 'grass'));
+  d.settle();
+  ring.forEach((n, k) => d.link(n, d.topo.neighbours[n].indexOf(ring[(k + 1) % 6]), 'rampart'));
+}
+
 /** Make sure the ground has room for the scenery: clearings for each landmark and open country between the towns. */
-function prepare(d: Draft, list: string[], unit: number, roads: boolean) {
+function prepare(d: Draft, list: string[], unit: number, roads: boolean, walled: boolean) {
   const all = d.topo.cells.map((_, h) => h).filter((h) => d.interior(h));
   const dist = (a: number, b: number) => Math.hypot(d.grid.hexes[a].center.x - d.grid.hexes[b].center.x, d.grid.hexes[a].center.y - d.grid.hexes[b].center.y);
   const taken: number[] = [];
@@ -213,9 +260,39 @@ function prepare(d: Draft, list: string[], unit: number, roads: boolean) {
     return best.h;
   };
   const towns: number[] = [];
+  if (walled) {
+    // the walled town needs seven hexes of open country, so it chooses first
+    const ringOf = (h: number) => d.topo.neighbours[h];
+    const h = all.filter((x) => ringOf(x).every((n) => d.interior(n)))
+      .map((x) => ({ x, cost: [x, ...ringOf(x)].reduce((sum, n) => sum + effort(n, 'grass'), 0) + d.rng() * 6 })).sort((a, b) => a.cost - b.cost)[0]?.x;
+    if (h !== undefined) {
+      d.carve(h, 'grass');
+      wallIn(d, h);
+      towns.push(h);
+      d.towns.set(h, 'castle');
+      taken.push(h, ...ringOf(h));
+    }
+  }
   for (const id of list) {
     const def = TILE_BY_ID.get(id)!;
-    if (new Set(def.corners).size > 1) continue;
+    if (id === 'castle' && towns.length && walled) continue;
+    if (new Set(def.corners).size > 1) {
+      // bridges, piers and mines straddle a border: bend the nearest one that almost fits
+      const spots = all.filter((h) => taken.every((x) => dist(x, h) > unit * 1.6)).flatMap((h) => [0, 1, 2, 3, 4, 5].map((rot) => {
+        const want = rotated(def.corners, rot);
+        const cost = d.topo.corners[h].reduce((sum, c, i) => sum + (d.corners[c] === want[i] ? 0 : d.locked.has(c) ? 99 : terrainDistance(d.corners[c], want[i])), 0);
+        return { h, want, cost: cost + d.rng() * 0.5 };
+      })).filter((x) => x.cost < 3.6).sort((a, b) => a.cost - b.cost);
+      const spot = spots[0];
+      if (!spot) continue;
+      const before = [...d.corners];
+      const fresh = d.topo.corners[spot.h].filter((c) => !d.locked.has(c));
+      d.topo.corners[spot.h].forEach((c, i) => { d.corners[c] = spot.want[i]; d.locked.add(c); });
+      d.settle();
+      if (d.six(spot.h).every((t, i) => t === spot.want[i])) taken.push(spot.h);
+      else { d.corners = before; fresh.forEach((c) => d.locked.delete(c)); }
+      continue;
+    }
     const h = claim(def.corners[0], 1.6);
     if (h >= 0 && roads && def.features.includes('path')) { towns.push(h); d.towns.set(h, id); }
   }
@@ -249,6 +326,7 @@ const THEME_FIELDS: Record<BoardThemeId, (d: Draft, seed: number) => void> = {
       if (y < -0.38 + (wet - 0.5) * 0.7) return y < -0.62 + (wild - 0.5) && wet > 0.52 ? 'ice' : 'snow';
       if (Math.hypot(x - 0.42, y - 0.32) < 0.22) return 'temple';
       if (y > 0.3 && x < -0.05 && wet > 0.57) return 'swamp';
+      if (land > 0.52 && fbm(u * 0.33 + 80, v * 0.33, s + 5, 3) > 0.57) return 'peaks';
       return wild > 0.54 ? 'forest' : 'grass';
     });
   },
@@ -281,10 +359,8 @@ const THEME_FIELDS: Record<BoardThemeId, (d: Draft, seed: number) => void> = {
       const n = fbm(u * 0.34, v * 0.34, s, 4), l = fbm(u * 0.28 + 60, v * 0.28, s + 21, 3);
       if (Math.max(Math.abs(x), Math.abs(y)) > 0.93) return 'rock';
       if (Math.abs(l - 0.5) < 0.035) return 'lava';
-      return n > 0.535 ? 'rock' : 'cave';
+      return n > 0.49 ? 'rock' : 'cave';
     });
-    d.settle();
-    connect(d, 'cave');
   },
   dungeon(d) {
     const { topo, rng } = d;
@@ -311,19 +387,24 @@ const THEME_FIELDS: Record<BoardThemeId, (d: Draft, seed: number) => void> = {
         d.setHex(h, 'dungeon');
       }
     };
-    while (rest.length) {
-      let best: [number, number, number] = [0, 0, Infinity];
-      rest.forEach((r, i) => joined.forEach((j) => { if (hexDist(r, j) < best[2]) best = [i, j, hexDist(r, j)]; }));
-      dig(best[1], rest[best[0]]);
-      joined.push(...rest.splice(best[0], 1));
-    }
-    if (rooms.length > 3) dig(rooms[1], rooms[rooms.length - 1]);
+    const digAll = () => {
+      while (rest.length) {
+        let best: [number, number, number] = [0, 0, Infinity];
+        rest.forEach((r, i) => joined.forEach((j) => { if (hexDist(r, j) < best[2]) best = [i, j, hexDist(r, j)]; }));
+        dig(best[1], rest[best[0]]);
+        joined.push(...rest.splice(best[0], 1));
+      }
+      if (rooms.length > 3) dig(rooms[1], rooms[rooms.length - 1]);
+    };
+    d.settle();
+    // corridors through the walls; only a layout that cannot be joined that way gets wide passages
+    if (!burrow(d, 'hall', Math.round(topo.cells.length / 26))) digAll();
     // no lonely blocks of wall in the middle of a room
     const lone = d.corners.map((t, c) => t === 'wall' && topo.cornerHexes[c].length === 3 && topo.cornerHexes[c].every((h) => {
       const i = topo.corners[h].indexOf(c);
       return [1, 5].every((k) => d.corners[topo.corners[h][(i + k) % 6]] !== 'wall');
     }));
-    lone.forEach((x, c) => { if (x) d.corners[c] = 'dungeon'; });
+    lone.forEach((x, c) => { if (x && topo.cornerHexes[c].every((h) => d.features[h].every((f) => !f))) d.corners[c] = 'dungeon'; });
     d.settle();
     // doors: a corridor hex that keeps floor on two opposite edges and wall on the corners between them
     let doors = 0;
@@ -391,14 +472,18 @@ export function generateTileBoard(grid: Grid, orientation: HexOrientation, optio
 
   const all = d.topo.cells.map((_, h) => h);
   const density = options.landmarks ?? 0.5;
-  const want = Math.round(theme.landmarks.length * Math.min(1, density * 2) * Math.min(1, all.length / 70) + (density > 0.5 ? (density - 0.5) * 8 : 0));
+  const want = Math.min(Math.ceil(all.length / 4.5), Math.round(theme.landmarks.length * Math.min(1, density * 2) * Math.min(1, all.length / 70) + (density > 0.5 ? (density - 0.5) * 8 : 0)));
   const list = Array.from({ length: want }, (_, i) => theme.landmarks[i % theme.landmarks.length]);
   const dist = (a: number, b: number) => Math.hypot(grid.hexes[a].center.x - grid.hexes[b].center.x, grid.hexes[a].center.y - grid.hexes[b].center.y);
   const unit = d.topo.neighbours[0].map((n) => (n < 0 ? 0 : dist(0, n))).find(Boolean) ?? 1;
   const spaced = (h: number, k: number) => [...d.fixed.keys()].every((x) => dist(x, h) > unit * k);
 
   const roads = options.roads !== false;
-  if (options.theme !== 'dungeon') prepare(d, list, unit, roads);
+  if (options.theme !== 'dungeon') prepare(d, list, unit, roads, options.theme === 'overworld' && roads && all.length >= 60 && list.includes('castle'));
+  if (options.theme === 'caverns') {
+    const branches = Math.round(all.length / 16);
+    if (!burrow(d, 'tunnel', branches)) { connect(d, 'cave'); burrow(d, 'tunnel', branches); }
+  }
 
   // 1. Roads first: they join the places that need one.
   const exits = (h: number) => (d.towns.has(h) ? TILE_BY_ID.get(d.towns.get(h)!)!.features.filter(Boolean).length : 1);
@@ -425,6 +510,11 @@ export function generateTileBoard(grid: Grid, orientation: HexOrientation, optio
       near.some((to) => route(d, spots[i], (h) => h === to, 'path', () => 0.7 + rng() * 0.9));
     }
     if (spots.length && options.theme !== 'islands') route(d, spots[0], () => false, 'path', () => 0.7 + rng() * 0.9, true);
+    // a walled town always has a way out
+    for (const h of d.towns.keys()) {
+      const ring = d.topo.neighbours[h].filter((n) => n >= 0);
+      if (ring.some((n) => d.features[n].includes('rampart')) && !d.features[h].includes('path')) route(d, h, (g) => dist(g, h) > unit * 1.5, 'path', () => 0.7 + rng() * 0.9);
+    }
     for (const [h, id] of d.towns) {
       // finish the exits no road used with a short stub, or give the place up
       const fits = d.townFits(h, id, d.features[h]).filter(({ features }) => features.every((f, e) => {
@@ -503,6 +593,11 @@ export interface SketchInput {
   /** Lists of touching hexes joined by a path or a river. */
   paths?: string[][];
   rivers?: string[][];
+  /** City walls, on grass; a gate appears where a path crosses. */
+  ramparts?: string[][];
+  /** Corridors through cave rock (r) and through dungeon wall (k). They open into the caves and rooms they reach. */
+  tunnels?: string[][];
+  halls?: string[][];
   /** Landmarks to try to place: hex id -> tile id. */
   landmarks?: Record<string, string>;
   seed?: number;
@@ -538,13 +633,17 @@ export function boardFromSketch(grid: Grid, orientation: HexOrientation, sketch:
     const kinds = [...new Set(TILE_BY_ID.get(id)?.corners ?? [])];
     if (kinds.length === 1) claim(hexId, kinds[0]);
   }
-  for (const hexId of [...(sketch.rivers ?? []), ...(sketch.paths ?? [])].flat()) {
-    if (perHex[d.topo.index.get(hexId) ?? -1] === 'grass') claim(hexId, 'grass');
+  const lines: [string[][], EdgeFeature][] = [
+    [sketch.rivers ?? [], 'river'], [sketch.ramparts ?? [], 'rampart'], [sketch.paths ?? [], 'path'], [sketch.tunnels ?? [], 'tunnel'], [sketch.halls ?? [], 'hall'],
+  ];
+  for (const [list, f] of lines) {
+    const { ground } = EDGE_FEATURES[f];
+    for (const hexId of list.flat()) if (perHex[d.topo.index.get(hexId) ?? -1] === ground) claim(hexId, ground);
   }
   d.settle();
   const notes: string[] = [];
-  for (const [lines, f] of [[sketch.rivers ?? [], 'river'], [sketch.paths ?? [], 'path']] as [string[][], EdgeFeature][]) {
-    for (const line of lines) {
+  for (const [list, f] of lines) {
+    for (const line of list) {
       for (let i = 1; i < line.length; i++) {
         const a = d.topo.index.get(line[i - 1]), b = d.topo.index.get(line[i]);
         const e = a === undefined || b === undefined ? -1 : d.topo.neighbours[a].indexOf(b);
@@ -561,7 +660,7 @@ export function boardFromSketch(grid: Grid, orientation: HexOrientation, sketch:
       bad = true;
       const e = d.features[h].findIndex((f) => f);
       if (e < 0) return;
-      notes.push(`No tile carries ${d.features[h].filter(Boolean).join(' + ')} through ${cell.id} on this terrain; edge ${e} was closed. Paths and rivers need plain grass.`);
+      notes.push(`No tile carries ${d.features[h].filter(Boolean).join(' + ')} through ${cell.id} on this terrain; edge ${e} was closed. Paths, rivers and city walls need plain grass; tunnels need rock and halls need wall, or a mouth into a room.`);
       const n = d.topo.neighbours[h][e];
       d.features[h][e] = null;
       if (n >= 0) d.features[n][opposite(e)] = null;
@@ -587,6 +686,54 @@ export function paintTerrain(topo: Topology, tiles: Record<string, TilePlacement
   const locked = new Set(target.flatMap((h) => topo.corners[h]));
   const next = settleCorners(topo, before.map((c, i) => (locked.has(i) ? terrain : c)), locked);
   return rebuild(topo, tiles, next, features, new Set(topo.cells.map((_, h) => h).filter((h) => target.includes(h) || topo.corners[h].some((c) => next[c] !== read[c]))), seed);
+}
+
+/** Complete a list of hexes so that each one touches the next. */
+function walk(topo: Topology, hexIds: string[]): number[] {
+  const out: number[] = [];
+  for (const id of hexIds) {
+    const to = topo.index.get(id);
+    if (to === undefined) throw new Error(`Hex "${id}" is not on this board.`);
+    const from = out[out.length - 1];
+    if (from === undefined) { out.push(to); continue; }
+    const prev = new Map([[from, -1]]);
+    const queue = [from];
+    for (let i = 0; i < queue.length && !prev.has(to); i++) for (const n of topo.neighbours[queue[i]]) if (n >= 0 && !prev.has(n)) { prev.set(n, queue[i]); queue.push(n); }
+    if (!prev.has(to)) throw new Error(`There is no way over the board from ${topo.cells[from].id} to ${id}.`);
+    const leg: number[] = [];
+    for (let h = to; h !== from; h = prev.get(h)!) leg.unshift(h);
+    out.push(...leg);
+  }
+  return out;
+}
+
+/**
+ * Draw a path, river, city wall, tunnel or hall through a list of hexes, or erase what joins them (null).
+ * The ground becomes what the line needs, except in the caves and rooms a corridor reaches: there it opens a mouth.
+ */
+export function drawLine(topo: Topology, tiles: Record<string, TilePlacement>, hexIds: string[], feature: EdgeFeature | null, seed: number) {
+  const way = walk(topo, hexIds);
+  if (way.length < 2) throw new Error('A line needs at least two hexes.');
+  const { corners: read, features } = readBoard(topo, tiles);
+  let corners: TerrainId[] = read.map((c) => c ?? 'grass');
+  const feats = features.map((x) => x.map((f) => f ?? null));
+  if (feature) {
+    const { ground } = EDGE_FEATURES[feature];
+    const corridor = feature === 'tunnel' || feature === 'hall';
+    const floor = TERRAINS[ground].parent!;
+    const solid = way.filter((h) => !corridor || topo.corners[h].filter((c) => corners[c] === floor).length < 2);
+    const locked = new Set(solid.flatMap((h) => topo.corners[h]));
+    corners = settleCorners(topo, corners.map((c, i) => (locked.has(i) ? ground : c)), locked);
+  }
+  for (let i = 1; i < way.length; i++) {
+    const e = topo.neighbours[way[i - 1]].indexOf(way[i]);
+    const [a, b] = [corners[topo.corners[way[i - 1]][e]], corners[topo.corners[way[i - 1]][(e + 1) % 6]]];
+    if (feature && (a !== EDGE_FEATURES[feature].ground || b !== a)) continue;      // both hexes are already open floor
+    feats[way[i - 1]][e] = feature;
+    feats[way[i]][opposite(e)] = feature;
+  }
+  const which = new Set(topo.cells.map((_, h) => h).filter((h) => way.includes(h) || topo.corners[h].some((c) => corners[c] !== read[c])));
+  return rebuild(topo, tiles, corners, feats, which, seed);
 }
 
 /** Give every empty hex (or the ones listed) a tile that fits around it. */

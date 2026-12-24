@@ -58,7 +58,7 @@ a lost MCP reply. Read the current game before deciding whether another action i
   - `services/storyChapters.ts`: Story › Chapters tree (`buildChapterTree`, `createChapter`, `moveChapter`, `deleteChapter`), links written as `@[label](kind:id)` (`parseChapterContent`, `resolveMention`, `findBrokenMentions`) and `generateStoryMarkdown`. Chapter text is plain text and is never rendered as HTML.
   - `data/starterRules.ts`: the starter rule book, added only on request (`load_starter_rules`, **Load starter rules**).
   - `services/playerView.ts`: what players may see (`isEventVisibleToPlayers`, `filterMapForPlayers`, `buildPlayerTableState`), used by the player API, the player MCP, `get_player_view` and **Preview as player**.
-  - `services/tiles/*`: tile boards. `catalog.ts` (terrains, tiles, objects: the only place where pieces are declared), `layout.ts` (sockets, rotation, `validateBoard`, `fittingTiles`), `generator.ts` (themes, sketches, painting, gap filling), `stage.ts` (light, weather, entrance, objects, GIF overlays, effects), `boardOps.ts` (every edit as a pure `MapData → MapData` function), `lighting.ts` and `softRender.ts` (still picture). Read [docs/tiles.md](docs/tiles.md) before you design a board or add a piece.
+  - `services/tiles/*`: tile boards. `catalog.ts` (terrains, tiles, objects: the only place where pieces are declared), `layout.ts` (sockets, rotation, `validateBoard`, `fittingTiles`), `generator.ts` (themes, sketches, painting, gap filling), `stage.ts` (light, weather, entrance, objects, GIF overlays, zones, effects), `boardOps.ts` (every edit as a pure `MapData → MapData` function), `lighting.ts` and `softRender.ts` (still picture). Read [docs/tiles.md](docs/tiles.md) before you design a board or add a piece.
 - **Living board (`components/board/*`)**: `engine.ts` + `shaders.ts` + `motion.ts` draw the board with WebGL2 (tiles, light, water, lava, wind, weather, entrances, effects); `OverlayLayer.tsx` lays GIFs over it; `BoardPanel.tsx` is Map › Board; `BoardScreen.tsx` is the projector screen (`/?screen=board`). Image maps use the same engine once **Living board** is on. `MapData.image` always holds a picture of the board: `server/boardRendering.ts` redraws it after each edit (no undo step), so exports, PyRats and browsers without WebGL need nothing special.
 - **Shared UI state (`WorkspaceUIState` in `types.ts`)**: `view` (setup / editor = Map / timeline / story / compendium / table / export), Compendium tab and filters (`compendiumTab`, `compendiumFilters`), open chapter (`focusedChapterId`), turn filter, current turn, playback, focused hex/event, measurement, active tool, sidebar tab, timeline tab and filters, story mode / beat / line / auto-play, layers, event filters, open event dialog (`eventEditor`) and one-shot camera commands (`viewportCommand`) and board effects (`boardEffect`), both identified by a `nonce`.
 - **Workspace store (`server/workspaceStore.ts`)**: authoritative `mapData` + `uiState`, SSE broadcast, **shared undo/redo history** (browser and agents use the same stack; rapid browser syncs are coalesced), `lastAgentActivityAt` (drives the "Agent active" badge) and **turn playback** (the server advances `currentTurn` while `isPlaying`, so every screen moves together).
@@ -108,6 +108,8 @@ a lost MCP reply. Read the current game before deciding whether another action i
 | Tile | One hexagonal piece of the catalogue, with a rotation | `TileDef`, `place_tile` |
 | Terrain | What a tile corner is made of (grass, sand, lava...) | `TerrainId`, `paint_board_terrain` |
 | Special place / landmark | Tile with scenery: village, altar, shipwreck... | tag `landmark` |
+| Line | Path, river, city wall, cave tunnel or dungeon corridor drawn from hex to hex | `EdgeFeature`, `draw_board_line` |
+| Zone | Hexes on fire, flooded, frozen or poisoned until somebody cleans them | `BoardZone`, `save_board_zone` |
 | Living board | Wind, waves, light and weather moving on the map | `BoardStage.alive`, `set_board_stage` |
 | Object | Free-standing piece (chest, portal...) that appears and vanishes by magic | `BoardObject`, `save_board_object` |
 | Animated overlay | GIF laid over a hex, a region or the whole board | `BoardOverlay`, `save_board_overlay` |
@@ -149,6 +151,8 @@ a lost MCP reply. Read the current game before deciding whether another action i
 | **Map › Board** | Effects: build the board, take it away, earthquake, meteor, ghost... on the selected hex | `play_board_effect` |
 | Map › Board | How the board appears; light, weather, wind, joints, depth | `set_board_stage`, `get_tile_board` |
 | Map › Board › Tiles | Paint a terrain, remove a tile, fill the holes | `paint_board_terrain`, `remove_tiles`, `fill_board_gaps` |
+| Map › Board › Tiles | Drag a path, river, city wall, cave tunnel or dungeon corridor; erase a line | `draw_board_line` |
+| Map › Board › Zones | Paint fire, water, ice or poison; strength, from a turn, hide from players, clean | `save_board_zone`, `remove_board_zone` |
 | Map › Board › Tiles | Tiles that fit on the selected hex; transparency and height | `list_fitting_tiles`, `place_tile`, `set_tile_look` |
 | Map › Board › Tiles | Shuffle, change theme | `redesign_board` |
 | Map › Board › Objects | Place, show from a turn, hide from players, remove | `save_board_object`, `remove_board_object` |

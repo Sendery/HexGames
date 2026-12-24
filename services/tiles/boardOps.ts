@@ -1,7 +1,7 @@
 import type { HexOrientation, MapData, TilePlacement } from '../../types';
 import { DEFAULT_GRID_COLOR, DEFAULT_TIMELINE_CONFIG } from '../../constants';
-import { TERRAIN_IDS, TerrainId, TILE_BY_ID } from './catalog';
-import { BoardThemeId, boardFromSketch, fillGaps, generateTileBoard, paintTerrain, parseSketch, SketchInput, suggestObjects, THEME_BY_ID } from './generator';
+import { EdgeFeature, TERRAIN_IDS, TerrainId, TILE_BY_ID } from './catalog';
+import { BoardThemeId, boardFromSketch, drawLine, fillGaps, generateTileBoard, paintTerrain, parseSketch, SketchInput, suggestObjects, THEME_BY_ID } from './generator';
 import { BoardShape, buildBoardGrid, fittingTiles, topologyOf, validateBoard } from './layout';
 import { normalizeStage } from './stage';
 
@@ -102,6 +102,14 @@ export function paintHexes(map: MapData, hexIds: string[], terrain: string, seed
   return { map: withTiles(map, out.tiles), changed: out.changed };
 }
 
+/** Draw a path, river, city wall, tunnel or hall through touching hexes; `null` erases what joins them. */
+export function drawOnBoard(map: MapData, hexIds: string[], feature: EdgeFeature | null, seed = map.board?.seed ?? 1): { map: MapData; changed: string[] } {
+  const board = requireBoard(map);
+  needHexes(map, hexIds);
+  const out = drawLine(topologyOf(map), board.tiles, hexIds, feature, seed);
+  return { map: withTiles(map, out.tiles), changed: out.changed };
+}
+
 /** Put one tile. Without `rot` the first rotation that fits is used. `force` accepts tiles that do not match their neighbours. */
 export function placeTile(map: MapData, hexId: string, input: { tile: string; rot?: number; opacity?: number; lift?: number }, force = false): MapData {
   const board = requireBoard(map);
@@ -147,5 +155,5 @@ export function groundOf(map: Pick<MapData, 'board' | 'stage'>, hexId: string) {
   const def = TILE_BY_ID.get(map.board?.tiles[hexId]?.tile ?? '');
   if (!def) return undefined;
   const { id: tile, label, walkable, moveCost, blocksSight, tags } = def;
-  return { tile, label, walkable, moveCost, blocksSight, tags, objects: (map.stage?.objects ?? []).filter((o) => o.hexId === hexId).map((o) => o.name || o.object) };
+  return { tile, label, walkable, moveCost, blocksSight, tags, zones: (map.stage?.zones ?? []).filter((z) => z.hexIds.includes(hexId)).map((z) => z.kind), objects: (map.stage?.objects ?? []).filter((o) => o.hexId === hexId).map((o) => o.name || o.object) };
 }

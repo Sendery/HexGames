@@ -48,8 +48,8 @@ import { DialogueStudioModal } from './DialogueStudioModal';
 import { FollowUpDraft } from './EventFormModal';
 import LivingBoard from './board/LivingBoard';
 import BoardPanel, { BoardBrush } from './board/BoardPanel';
-import { paintHexes, removeTiles } from '../services/tiles/boardOps';
-import { saveObject, saveOverlay } from '../services/tiles/stage';
+import { drawOnBoard, paintHexes, removeTiles } from '../services/tiles/boardOps';
+import { paintZone, saveObject, saveOverlay } from '../services/tiles/stage';
 import { ChaptersPanel } from './ChaptersPanel';
 import { MentionKind } from '../services/storyChapters';
 import { ConfirmRequest, Notify, Tabs } from './ui';
@@ -788,6 +788,11 @@ const MapEditor: React.FC<MapEditorProps> = ({
       let next = mapData;
       if (brush.kind === 'terrain') next = paintHexes(next, ids, brush.terrain).map;
       else if (brush.kind === 'erase') next = removeTiles(next, ids);
+      else if (brush.kind === 'zone') next = paintZone(next, ids, brush.zone);
+      else if (brush.kind === 'line') {
+        if (ids.length < 2) return notify(t('Drag over at least two hexes to draw it.'), { tone: 'info' });
+        next = drawOnBoard(next, ids, brush.feature).map;
+      }
       else if (brush.kind === 'object') next = saveObject(next, { object: brush.object, hexId: ids[0], angle: Math.floor(Math.random() * 360) }).map;
       else next = saveOverlay(next, { source: brush.source, target: { kind: 'hex', hexId: ids[0] } }).map;
       setMapData(next);
@@ -856,7 +861,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
     const hex = findHexAt(getTransformedPoint(event.clientX, event.clientY), mapData.hexes, mapData.config.hexSize);
     setHoveredHex(hex || null);
 
-    if (isPaintingRegionRef.current && brush && hex && (brush.kind === 'terrain' || brush.kind === 'erase')) brushedRef.current.add(hex.id);
+    if (isPaintingRegionRef.current && brush && hex && ['terrain', 'erase', 'zone', 'line'].includes(brush.kind)) brushedRef.current.add(hex.id);
     if (isPaintingRegionRef.current && regionEditState.mode === 'selecting' && hex) {
       setRegionEditState((prev) => {
         const has = prev.hexIds.has(hex.id);
