@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
-import { CharacterStats, CharacterVoiceName, GameItem, InventoryEntry, ReferenceCharacter } from '../types';
+import { CharacterCondition, CharacterStats, CharacterVoiceName, Equipment, GameItem, InventoryEntry, ReferenceCharacter } from '../types';
 import { DEFAULT_CHARACTER_STATS, normalizeStats, STAT_KEYS } from '../services/compendium';
+import { cleanEquipment, conditionOf, DEFAULT_CONDITION, normalizeCondition, sheetValues } from '../services/characterSheet';
+import { DieSelect, SheetFields, SheetSummary } from './CharacterSheet';
 import { ImageGalleryField } from './ImageField';
+import { Glyph, GlyphName, itemGlyph, Portrait } from './rpg';
 
 import { CHARACTER_VOICE_OPTIONS, REGION_COLOR_PALETTE } from '../constants';
 import { isSafeMediaUrl } from '../services/hexCore';
@@ -17,7 +20,6 @@ import {
   SaveIcon,
   SparklesIcon,
   UploadIcon,
-  UsersIcon,
 } from './icons';
 import { t } from '../i18n';
 
@@ -29,6 +31,8 @@ interface CharacterManagerProps {
   onClose?: () => void;
   /** Compendium items, for the inventory. */
   items?: GameItem[];
+  /** Adds the crew and the items a new PyRats campaign starts with. */
+  onLoadPyratsCrew?: () => void;
 }
 
 const STAT_LABEL: Record<keyof CharacterStats, string> = {
@@ -40,6 +44,17 @@ const STAT_LABEL: Record<keyof CharacterStats, string> = {
   baseDie: 'Base die',
 };
 
+const STAT_GLYPH: Record<keyof CharacterStats, GlyphName> = {
+  level: 'level',
+  health: 'health',
+  strength: 'strength',
+  dexterity: 'dexterity',
+  cunning: 'cunning',
+  baseDie: 'die',
+};
+/** Labels that fit under a stat hexagon. */
+const STAT_SHORT: Record<keyof CharacterStats, string> = { ...STAT_LABEL, baseDie: 'Die' };
+
 export const CharacterManager: React.FC<CharacterManagerProps> = ({
   characters,
   onSaveCharacter,
@@ -47,10 +62,15 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
   variant = 'panel',
   onClose,
   items = [],
+  onLoadPyratsCrew,
 }) => {
   const [stats, setStats] = useState<CharacterStats | null>(null);
   const [gallery, setGallery] = useState<string[]>([]);
   const [inventory, setInventory] = useState<InventoryEntry[]>([]);
+  const [equipment, setEquipment] = useState<Equipment>({});
+  const [condition, setCondition] = useState<CharacterCondition>(DEFAULT_CONDITION);
+  const [player, setPlayer] = useState('');
+  const [opponent, setOpponent] = useState(false);
   const [itemToAdd, setItemToAdd] = useState('');
   const itemById = new Map(items.map((i) => [i.id, i]));
   const changeQty = (itemId: string, delta: number) =>
@@ -88,6 +108,10 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
     setStats(null);
     setGallery([]);
     setInventory([]);
+    setEquipment({});
+    setCondition(DEFAULT_CONDITION);
+    setPlayer('');
+    setOpponent(false);
     setErrorMsg(null);
     setIsFormOpen(true);
   };
@@ -107,6 +131,10 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
     setStats(ch.stats ? normalizeStats(ch.stats) : null);
     setGallery(ch.gallery || []);
     setInventory(ch.inventory || []);
+    setEquipment(ch.equipment ?? {});
+    setCondition(conditionOf(ch));
+    setPlayer(ch.player ?? '');
+    setOpponent(ch.opponent ?? false);
     setErrorMsg(null);
     setIsFormOpen(true);
   };
@@ -172,7 +200,9 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
       return;
     }
 
+    const carried = inventory.filter((e) => itemById.has(e.itemId));
     onSaveCharacter({
+      ...editing,
       id:
         editing?.id ||
         `char-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -185,7 +215,11 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
       defaultGifUrl: cleanUrl || undefined,
       stats: stats ? normalizeStats(stats) : undefined,
       gallery,
-      inventory: inventory.filter((e) => itemById.has(e.itemId)),
+      inventory: carried,
+      player: player.trim() || undefined,
+      opponent: opponent || undefined,
+      equipment: cleanEquipment({ equipment, inventory: carried }, items),
+      condition: stats ? normalizeCondition(condition) : editing?.condition,
     });
     setIsFormOpen(false);
     setEditing(null);
@@ -193,19 +227,19 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
 
   const content = (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <UsersIcon className="w-4 h-4 text-sky-400" />
-          <span className="text-xs font-semibold text-slate-200">
-            {t('Cast ({n})', { n: characters.length })}
-          </span>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-slate-300">{t('Portrait, voice, sheet and inventory of everyone who speaks in your story.')}</p>
         <div className="flex items-center gap-1.5">
+          {!isFormOpen && onLoadPyratsCrew && (
+            <button type="button" onClick={onLoadPyratsCrew} className="btn btn-quiet shrink-0">
+              <PackageIcon /> {t('Load the PyRats crew')}
+            </button>
+          )}
           {!isFormOpen && (
             <button
               type="button"
               onClick={openNewForm}
-              className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-500 rounded-md transition-colors whitespace-nowrap shrink-0"
+              className="btn btn-primary shrink-0"
             >
               <AddIcon /> {t('Add character')}</button>
           )}
@@ -225,12 +259,12 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
       {isFormOpen ? (
         <form
           onSubmit={handleSubmit}
-          className="space-y-3 p-3 bg-slate-950/75 border border-slate-800 rounded-lg"
+          className="paper sheet space-y-4 p-8 max-w-3xl"
         >
           <div className="flex items-center justify-between">
-            <h4 className="text-xs font-semibold text-white">
-              {editing ? `Edit ${editing.name}` : t('New Reference Character')}
-            </h4>
+            <h2 className="text-3xl leading-8">
+              {editing ? t('Edit {name}', { name: editing.name }) : t('New Reference Character')}
+            </h2>
             <button
               type="button"
               onClick={() => setIsFormOpen(false)}
@@ -260,6 +294,23 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
                 className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500"
               />
             </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 items-end">
+            <label className="block">
+              <span className="block text-xs text-slate-400 mb-1">{t('Played by')}</span>
+              <input
+                value={player}
+                maxLength={120}
+                onChange={(e) => setPlayer(e.target.value)}
+                placeholder={t('Player name')}
+                className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 placeholder-slate-500"
+              />
+            </label>
+            <label className="flex items-center gap-2 py-1.5 text-sm text-slate-200 cursor-pointer">
+              <input type="checkbox" checked={opponent} onChange={(e) => setOpponent(e.target.checked)} className="accent-sky-500" />
+              {t('Rival of the crew')}
+            </label>
           </div>
 
           <div>
@@ -406,10 +457,10 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
               <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                 {STAT_KEYS.map((key) => (
                   <label key={key} className="block">
-                    <span className="block text-[11px] text-slate-400 mb-0.5">{t(STAT_LABEL[key])}</span>
+                    <span className="block text-xs text-slate-400 mb-0.5">{t(STAT_LABEL[key])}</span>
                     <input
                       type="number"
-                      min={0}
+                      min={key === 'level' ? 1 : 0}
                       value={stats[key]}
                       onChange={(e) => setStats({ ...stats, [key]: Number(e.target.value) })}
                       className="w-full px-2 py-1 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 tabular-nums"
@@ -417,15 +468,25 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
                   </label>
                 ))}
                 <label className="block">
-                  <span className="block text-[11px] text-slate-400 mb-0.5">{t('Base die')}</span>
-                  <input
-                    value={stats.baseDie}
-                    onChange={(e) => setStats({ ...stats, baseDie: e.target.value })}
-                    placeholder="d20"
-                    className="w-full px-2 py-1 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 font-mono"
-                  />
+                  <span className="block text-xs text-slate-400 mb-0.5">{t('Base die')}</span>
+                  <DieSelect value={stats.baseDie} onChange={(baseDie) => setStats({ ...stats, baseDie })} />
                 </label>
               </div>
+            )}
+            {stats && (
+              <SheetFields
+                stats={stats}
+                items={items}
+                inventory={inventory}
+                equipment={equipment}
+                condition={condition}
+                onCondition={setCondition}
+                onWear={(slot, itemId) => {
+                  const { [slot]: _previous, ...rest } = equipment;
+                  setEquipment(itemId ? { ...rest, [slot]: itemId } : rest);
+                  if (itemId && !inventory.some((e) => e.itemId === itemId)) changeQty(itemId, 1);
+                }}
+              />
             )}
           </div>
 
@@ -436,7 +497,7 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
                 <PackageIcon className="w-3.5 h-3.5 text-amber-300" /> {t('Inventory')}
               </span>
               {inventory.length > 0 && (
-                <span className="text-[11px] text-slate-400 tabular-nums">{t('Total value {n}', { n: inventoryTotal })}</span>
+                <span className="text-xs text-slate-400 tabular-nums">{t('Total value {n}', { n: inventoryTotal })}</span>
               )}
             </div>
             {items.length === 0 ? (
@@ -452,7 +513,7 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
                         <li key={e.itemId} className="flex items-center gap-2 px-2 py-1 bg-slate-900 border border-slate-800 rounded-md text-xs">
                           <span className="flex-grow truncate text-slate-100">{item.name}</span>
                           {item.minLevel !== undefined && stats && stats.level < item.minLevel && (
-                            <span className="text-[10px] text-amber-300">{t('Needs level {n}', { n: item.minLevel })}</span>
+                            <span className="text-xs text-amber-300">{t('Needs level {n}', { n: item.minLevel })}</span>
                           )}
                           <button type="button" onClick={() => changeQty(e.itemId, -1)} aria-label={t('One less')} className="p-0.5 text-slate-400 hover:text-white">
                             <MinusIcon />
@@ -525,67 +586,76 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
             {t('Add first cast member')}</button>
         </div>
       ) : (
-        <div className="space-y-2">
-          {characters.map((ch) => (
-            <div
-              key={ch.id}
-              className="flex items-center justify-between gap-2.5 p-2.5 bg-slate-950/75 border border-slate-800 rounded-lg"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                {ch.defaultGifUrl && isSafeMediaUrl(ch.defaultGifUrl) ? (
-                  <img
-                    src={ch.defaultGifUrl}
-                    alt={ch.name}
-                    referrerPolicy="no-referrer"
-                    className="w-10 h-10 rounded-md object-cover bg-slate-900 border border-slate-800 shrink-0"
-                  />
-                ) : (
-                  <div
-                    className="w-10 h-10 rounded-md flex items-center justify-center text-sm font-bold text-slate-950 shrink-0"
-                    style={{ backgroundColor: ch.color || '#38bdf8' }}
-                  >
-                    {ch.name.slice(0, 2).toUpperCase()}
+        <div className="grid gap-6 sm:grid-cols-2 2xl:grid-cols-3">
+          {characters.map((ch) => {
+            const worn = new Set(Object.values(ch.equipment ?? {}));
+            const attributes = ch.stats && sheetValues({ ...ch, stats: ch.stats }, items).attributes;
+            const carried = (ch.inventory ?? []).flatMap((e) => {
+              const item = itemById.get(e.itemId);
+              if (worn.has(e.itemId) && e.quantity === 1) return [];
+              return item ? [{ item, quantity: e.quantity }] : [];
+            });
+            return (
+              <article key={ch.id} className="paper sheet p-6 flex flex-col gap-4">
+                <div className="flex gap-4">
+                  <Portrait name={ch.name} role={ch.role} color={ch.color} src={ch.defaultGifUrl && isSafeMediaUrl(ch.defaultGifUrl) ? ch.defaultGifUrl : undefined} className="w-28 h-32" />
+                  <div className="min-w-0 flex-grow">
+                    <h2 className="text-[1.7rem] leading-7">{ch.name}</h2>
+                    <p className="font-bold text-slate-300">{ch.role || t('Character')}</p>
+                    {ch.opponent ? (
+                      <p className="text-sm font-bold text-rose-400">{t('Rival')}</p>
+                    ) : (
+                      ch.player && <p className="text-sm text-slate-300">{t('Played by {name}', { name: ch.player })}</p>
+                    )}
+                    {ch.description && <p className="font-serif italic text-slate-200 leading-snug mt-1 line-clamp-3">{ch.description}</p>}
+                    <p className="text-xs text-slate-400 mt-1">{t('Voice: {name}', { name: ch.voiceName || 'Kore' })}</p>
                   </div>
-                )}
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-slate-100 truncate">{ch.name}</p>
-                  <p className="text-xs text-slate-400 truncate">
-                    {[ch.role || t('Character'), ch.voiceName || 'Kore', ch.defaultGifUrl ? 'GIF' : t('No GIF')].join(' · ')}
-                  </p>
-                  {(ch.stats || (ch.inventory?.length ?? 0) > 0) && (
-                    <p className="text-[11px] text-slate-500 truncate tabular-nums">
-                      {[
-                        ch.stats ? t('Level {n}', { n: ch.stats.level }) : '',
-                        ch.stats ? t('{n} HP', { n: ch.stats.health }) : '',
-                        ch.stats?.baseDie ?? '',
-                        ch.inventory?.length ? t('{n} items', { n: ch.inventory.reduce((s, e) => s + e.quantity, 0) }) : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </p>
-                  )}
+                  <div className="relative z-10 flex flex-col gap-1 shrink-0">
+                    <button type="button" onClick={() => openEditForm(ch)} aria-label={t('Edit {name}', { name: ch.name })} title={t('Edit {name}', { name: ch.name })} className="btn btn-quiet !p-2">
+                      <EditIcon />
+                    </button>
+                    <button type="button" onClick={() => onDeleteCharacter(ch.id)} aria-label={t('Delete {name}', { name: ch.name })} title={t('Delete {name}', { name: ch.name })} className="p-2 text-slate-400 hover:text-rose-400">
+                      <DeleteIcon />
+                    </button>
+                  </div>
                 </div>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => openEditForm(ch)}
-                  aria-label={t('Edit {name}', { name: ch.name })}
-                  className="p-1.5 text-slate-400 hover:text-sky-400 rounded-md hover:bg-slate-800 transition-colors"
-                >
-                  <EditIcon />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDeleteCharacter(ch.id)}
-                  aria-label={t('Delete {name}', { name: ch.name })}
-                  className="p-1.5 text-slate-400 hover:text-rose-400 rounded-md hover:bg-slate-800 transition-colors"
-                >
-                  <DeleteIcon />
-                </button>
-              </div>
-            </div>
-          ))}
+                {ch.stats ? (
+                  <dl className="grid grid-cols-6 gap-1.5">
+                    {([...STAT_KEYS, 'baseDie'] as (keyof CharacterStats)[]).map((key) => (
+                      <div key={key} className="flex flex-col items-center text-center" title={t(STAT_LABEL[key])}>
+                        <dd
+                          className="order-1 grid place-items-center w-12 h-[3.3rem] font-display text-2xl leading-none text-[#fff3d8]"
+                          style={{ clipPath: 'polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%)', background: 'linear-gradient(#6b4a2c, #38220f)' }}
+                        >
+                          {attributes && key in attributes ? attributes[key as keyof typeof attributes] : ch.stats![key]}
+                        </dd>
+                        <dt className="order-2 text-xs leading-tight mt-1 text-slate-300">
+                          <Glyph name={STAT_GLYPH[key]} className="w-4 h-4 mx-auto mb-0.5" />
+                          {t(STAT_SHORT[key])}
+                        </dt>
+                      </div>
+                    ))}
+                  </dl>
+                ) : (
+                  <button type="button" onClick={() => openEditForm(ch)} className="py-3 text-sm border border-dashed border-slate-600 text-slate-300 hover:text-white">
+                    {t('No character sheet yet. Add stats.')}
+                  </button>
+                )}
+                {ch.stats && <SheetSummary character={{ ...ch, stats: ch.stats }} items={items} />}
+                {carried.length > 0 && (
+                  <ul className="flex flex-wrap gap-2 mt-auto" aria-label={t('Inventory')}>
+                    {carried.map(({ item, quantity }) => (
+                      <li key={item.id} title={`${item.name} ×${quantity}`} className="slot relative w-12 h-12 grid place-items-center text-[#e8c98f]">
+                        {item.image ? <img src={item.image} alt={item.name} className="w-full h-full object-cover" /> : <Glyph name={itemGlyph(item.name)} className="w-7 h-7" />}
+                        <span className="sr-only">{item.name}</span>
+                        {quantity > 1 && <span className="absolute bottom-0 right-1 text-xs font-bold text-white-fixed">{quantity}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </article>
+            );
+          })}
         </div>
       )}
     </div>

@@ -8,6 +8,7 @@ export enum View {
   Timeline = 'timeline',
   Story = 'story',
   Compendium = 'compendium', // Items and Rules
+  Table = 'table', // Running the game: room, players, projector, companion app
   Export = 'export',
 }
 
@@ -61,8 +62,33 @@ export interface ReferenceCharacter {
   stats?: CharacterStats;
   /** Extra reference images (URLs or image data URLs). */
   gallery?: string[];
-  /** Items carried, from the Compendium. */
+  /** Items carried, from the Compendium. Worn items are carried too. */
   inventory?: InventoryEntry[];
+  /** Person who plays this character. */
+  player?: string;
+  /** Rival played by the Game Master. */
+  opponent?: boolean;
+  /** Item worn in each slot. */
+  equipment?: Equipment;
+  /** What changes during play. */
+  condition?: CharacterCondition;
+}
+
+/** Same slots, in the same order, as the PyRats app. */
+export type ItemSlot = 'weapon' | 'offhand' | 'head' | 'charm' | 'coat' | 'boots' | 'belt' | 'ring';
+export type Equipment = Partial<Record<ItemSlot, string>>;
+
+export interface CharacterCondition {
+  /** Damage taken: life = maximum life − wounds. */
+  wounds: number;
+  courageSpent: number;
+  xp: number;
+  coins: number;
+  /** Points trained per skill (see SKILLS in services/characterSheet.ts). */
+  training: Record<string, number>;
+  /** Active states, e.g. "envenenado". */
+  states: string[];
+  notes: string;
 }
 
 export interface CharacterStats {
@@ -90,9 +116,24 @@ export interface GameItem {
   image?: string;
   price?: number;
   minLevel?: number;
+  /** Where it is worn. Without a slot it is only carried. */
+  slot?: ItemSlot;
+  /** 0 common, 1 uncommon, 2 rare, 3 epic, 4 mythic. */
+  rarity?: number;
+  /** What it adds while worn, e.g. { dano: 2 }. Keys in services/characterSheet.ts. */
+  bonuses?: Record<string, number>;
+  weight?: number;
+  use?: ItemUse;
+  /** One short sentence for the children's sheet in PyRats. */
+  kidText?: string;
   tags: string[];
   /** Rules that apply to this item. */
   ruleIds?: string[];
+}
+
+export interface ItemUse {
+  kind: 'heal' | 'courage' | 'cure' | 'spend';
+  amount: number;
 }
 
 export interface RuleCategory {

@@ -3,8 +3,9 @@ import { EncounterBoard } from './EncounterPanel';
 import MapEditor from './MapEditor';
 import { LanguageMenu } from './session';
 import { Modal, Notify, Toast, ToastStack } from './ui';
-import { LogOutIcon, LogoIcon, ScrollIcon, SearchIcon, UsersIcon } from './icons';
+import { LogOutIcon, ScrollIcon, SearchIcon, UsersIcon } from './icons';
 import { filterRules } from '../services/compendium';
+import { Glyph } from './rpg';
 import { t } from '../i18n';
 import {
   MapConfig,
@@ -161,11 +162,11 @@ const PlayerApp: React.FC<{
   const noop = useCallback(() => undefined, []);
 
   return (
-    <div className="min-h-screen bg-[#0b1120] text-slate-100 flex flex-col">
-      <header className="w-full max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+    <div className="min-h-screen lg:h-screen text-slate-100 flex flex-col">
+      <header className="w-full flex flex-wrap items-center justify-between gap-3 px-4 lg:px-5 py-3">
         <div className="flex items-center gap-2.5">
-          <LogoIcon />
-          <span className="text-lg font-bold tracking-tight text-white font-display">Hex Map Creator</span>
+          <Glyph name="compass" className="w-8 h-8 text-sky-300" />
+          <span className="text-2xl text-slate-50 font-display">Hex Map Creator</span>
           <span className="ml-2 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-sky-200 bg-sky-950/70 border border-sky-800/70 rounded-full">
             {t('Player')}
           </span>
@@ -207,7 +208,7 @@ const PlayerApp: React.FC<{
         {table!.encounters.map(e=><button type="button" className={'rounded-md border px-2 py-1 text-sm '+(localUi.focusedHexId===e.anchorHexId?'border-amber-400 bg-amber-900':'border-slate-600')}
           key={e.id} onClick={()=>setPickedEncounter(e.id)}>{e.name} · {e.anchorHexId}</button>)}
       </section>}
-      <main className="w-full flex-grow flex items-start justify-center">
+      <main className="w-full flex-grow min-h-0 flex items-start justify-center">
         {mapData ? (
           <MapEditor
             role="player"

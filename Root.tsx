@@ -70,7 +70,7 @@ const Root: React.FC = () => {
     setSeat({ kind: 'join' });
   }, []);
 
-  if (seat.kind === 'loading') return <div className="min-h-screen bg-[#0b1120]" />;
+  if (seat.kind === 'loading') return <div className="min-h-screen" />;
 
   // Remount on language change so every label (including memoised ones) is re-translated.
   if (seat.kind === 'player') {

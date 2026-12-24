@@ -295,9 +295,9 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
   };
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-4 pb-8">
+    <div className="w-full max-w-7xl mx-auto p-4 lg:p-5">
       {savedDraft && (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 bg-slate-900/90 border border-slate-800 rounded-xl">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-4 px-6 py-4 paper sheet">
           <div className="flex items-center gap-3 min-w-0">
             <MapPinIcon className="w-5 h-5 text-sky-400 shrink-0" />
             <div className="min-w-0">
@@ -331,7 +331,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* Left Column: Map Source & Grid Configuration */}
-        <section className="lg:col-span-5 bg-slate-900/80 border border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-6">
+        <section className="lg:col-span-5 panel p-7 flex flex-col justify-between gap-6">
           <div className="space-y-5">
             <div>
               <h2 className="text-2xl font-bold text-white tracking-tight text-balance">
@@ -704,7 +704,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
         </section>
 
         {/* Right Column: Live Hex Grid Preview */}
-        <section className="lg:col-span-7 bg-slate-900/80 border border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-4">
+        <section className="lg:col-span-7 panel p-7 flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between gap-4">
             <h3 className="text-base font-semibold text-white">{t('Live Grid Preview')}</h3>
             <span className="text-xs text-slate-400 font-mono tabular-nums">

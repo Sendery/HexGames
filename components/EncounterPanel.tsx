@@ -1,9 +1,12 @@
 import React from 'react';
 import { t } from '../i18n';
+import { Glyph } from './rpg';
+import { UploadIcon } from './icons';
 import type { Encounter, MapData, WorkspaceUIState, WorkspaceUIStatePatch } from '../types';
 import { deleteEncounter, selectEncounter, upsertEncounter, visibleEncounters } from '../services/encounters';
 
-const button = 'rounded-md border border-slate-600 px-2 py-1 text-sm text-slate-100 hover:bg-slate-700 disabled:opacity-40';
+const button = 'btn btn-quiet';
+const field = 'px-2.5 py-1.5 text-sm rounded-md border border-slate-700 bg-slate-950 text-slate-100';
 
 export function EncounterBoard({map}:{map: Pick<MapData,'image'|'config'|'hexes'|'annotations'>}) {
   const {imageWidth:w,imageHeight:h} = map.config;
@@ -32,17 +35,17 @@ export default function EncounterPanel({map,ui,onMap,onUI,report}:{
   const select=(id:string|null,mode:'play'|'preview')=>{
     try { onUI(selectEncounter(map,ui.currentTurn,id,mode)); } catch(error) { report(String(error)); }
   };
-  return <section className="space-y-2 border-y border-slate-700 bg-slate-900 p-3" aria-label={t('Encounters')}>
+  return <section className="shrink-0 px-4 pt-3 lg:pl-3 lg:pr-6 -mb-1" aria-label={t('Encounters')}>
     <div className="flex flex-wrap items-center gap-2">
-      <strong>{t('Encounters')}</strong>
+      <strong className="flex items-center gap-2 font-display font-normal text-2xl leading-7"><Glyph name="encounter" className="w-6 h-6 text-sky-400"/>{t('Encounters')}</strong>
       {showing && <button className={button} type="button" onClick={()=>select(null,'play')}>{t('Return table to overview')}</button>}
-      {anchors.map(e=><button type="button" key={e.id} className={button+' bg-amber-900'} onClick={()=>select(e.id,'preview')}>{t('Open encounter: {name}',{name:e.name})}</button>)}
-      <select aria-label={t('Choose encounter to preview')} className={button} value={preview?.id ?? ''} onChange={event=>select(event.target.value || null,'preview')}>
+      {anchors.map(e=><button type="button" key={e.id} className="btn btn-primary" onClick={()=>select(e.id,'preview')}>{t('Open encounter: {name}',{name:e.name})}</button>)}
+      <select aria-label={t('Choose encounter to preview')} className={field} value={preview?.id ?? ''} onChange={event=>select(event.target.value || null,'preview')}>
         <option value="">{t('Overview map')}</option>{rows.map(e=><option key={e.id} value={e.id}>{e.name} · {e.anchorHexId}</option>)}
       </select>
-      <label className={button}>
-        {t('Import encounter JSON')}
-        <input aria-label={t('Import encounter JSON')} className="max-w-40 pl-1" type="file" accept=".json,application/json" onChange={async event=>{
+      <label className={button+' focus-within:ring-2 ring-sky-400'}>
+        <UploadIcon/> {t('Import encounter JSON')}
+        <input aria-label={t('Import encounter JSON')} className="sr-only" type="file" accept=".json,application/json" onChange={async event=>{
           const file=event.target.files?.[0]; event.target.value='';
           if(!file)return;
           try {
@@ -65,8 +68,8 @@ export default function EncounterPanel({map,ui,onMap,onUI,report}:{
         }}/>
       </label>
     </div>
-    {preview && <div className="space-y-2 p-2" aria-label={preview.name}>
-      <div className="flex flex-wrap items-center gap-2"><strong>{preview.name}</strong>
+    {preview && <div className="paper sheet space-y-2 p-6 my-3" aria-label={preview.name}>
+      <div className="flex flex-wrap items-center gap-2"><strong className="font-display font-normal text-2xl">{preview.name}</strong>
         <span className="text-sm text-slate-300">{t('Overview hex {hex} · Phase {phase}',{hex:preview.anchorHexId,phase:String(preview.unlockTurn)})}</span>
         <button type="button" className={button} onClick={()=>select(preview.id,'play')} disabled={preview.unlockTurn>ui.currentTurn || showing?.id===preview.id}>{t('Open at the table')}</button>
         <button type="button" className={button} onClick={()=>select(null,'preview')}>{t('Close encounter preview')}</button>

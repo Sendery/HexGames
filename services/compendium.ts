@@ -8,6 +8,7 @@ import {
   ReferenceCharacter,
   RuleCategory,
 } from '../types';
+import { BONUS_LABEL, cleanEquipment, RARITY_LABEL, SLOT_LABEL, USE_LABEL } from './characterSheet';
 
 /**
  * Compendium (items and rules) and character sheets (stats, inventory).
@@ -19,7 +20,7 @@ export const newCompendiumId = (prefix: 'item' | 'rule' | 'rcat') =>
 
 export const DEFAULT_CHARACTER_STATS: CharacterStats = {
   level: 1,
-  health: 10,
+  health: 5,
   strength: 1,
   dexterity: 1,
   cunning: 1,
@@ -35,10 +36,19 @@ const uniq = <T,>(list: T[]) => [...new Set(list)];
 
 // ---------------------------------------------------------------------------- items
 
-export type ItemInput = Omit<GameItem, 'id' | 'tags'> & { tags?: string[] };
+/** `null` clears the slot or the use. */
+export type ItemInput = Omit<GameItem, 'id' | 'tags' | 'slot' | 'use'> & {
+  tags?: string[];
+  slot?: GameItem['slot'] | null;
+  use?: GameItem['use'] | null;
+};
 
-const cleanItem = (item: GameItem): GameItem => ({
+const cleanItem = (item: ItemInput & Pick<GameItem, 'id'>): GameItem => ({
   ...item,
+  slot: item.slot ?? undefined,
+  use: item.use ?? undefined,
+  kidText: item.kidText?.trim() || undefined,
+  bonuses: item.bonuses && Object.fromEntries(Object.entries(item.bonuses).filter(([, n]) => n !== 0)),
   name: item.name.trim().slice(0, 120) || 'Item',
   description: item.description?.trim() || undefined,
   image: item.image?.trim() || undefined,
@@ -247,7 +257,7 @@ export function filterRules(
 export const normalizeStats = (stats: Partial<CharacterStats> | undefined): CharacterStats => {
   const base = { ...DEFAULT_CHARACTER_STATS, ...(stats || {}) };
   const out = { ...base };
-  for (const key of STAT_KEYS) out[key] = Math.max(0, Math.round(Number(base[key]) || 0));
+  for (const key of STAT_KEYS) out[key] = Math.max(key === 'level' ? 1 : 0, Math.round(Number(base[key]) || 0));
   out.baseDie = /^\d{0,2}d\d{1,3}([+-]\d{1,3})?$/i.test(String(base.baseDie).trim())
     ? String(base.baseDie).trim().toLowerCase()
     : DEFAULT_CHARACTER_STATS.baseDie;
@@ -317,6 +327,10 @@ export function generateCompendiumMarkdown(map: MapData): string {
     const meta = [
       i.price !== undefined ? `price ${i.price}` : '',
       i.minLevel !== undefined ? `level ${i.minLevel}+` : '',
+      i.slot ? SLOT_LABEL[i.slot].toLowerCase() : '',
+      i.rarity ? RARITY_LABEL[i.rarity].toLowerCase() : '',
+      ...Object.entries(i.bonuses ?? {}).map(([key, n]) => `${BONUS_LABEL[key] ?? key} ${n > 0 ? '+' : ''}${n}`),
+      i.use ? `${USE_LABEL[i.use.kind].toLowerCase()}${i.use.amount ? ` ${i.use.amount}` : ''}` : '',
       i.tags.length ? i.tags.map((t) => `\`${t}\``).join(' ') : '',
     ].filter(Boolean);
     lines.push(`### ${i.name}`, '');
@@ -336,6 +350,8 @@ export function generateCompendiumMarkdown(map: MapData): string {
           ''
         );
       }
+      const worn = Object.values(cleanEquipment(c, items) ?? {}).map((id) => items.find((i) => i.id === id)!.name);
+      if (worn.length) lines.push(`Worn: ${worn.join(', ')}`, '');
       const inv = getInventoryDetails(map, c);
       if (inv.length) lines.push(`Inventory: ${inv.map(({ item, quantity }) => `${item.name} ×${quantity}`).join(', ')}`, '');
     }

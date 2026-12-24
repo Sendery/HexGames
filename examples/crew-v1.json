@@ -1,0 +1,693 @@
+{
+ "crew": {
+  "format": "hexgames-pyrats-crew",
+  "version": 1,
+  "characters": [
+   {
+    "id": "pyrats-crew-0",
+    "name": "Capitana Whiskers",
+    "role": "Rata Pirata Heroica",
+    "player": "Jugador 1",
+    "opponent": false,
+    "portrait": 0,
+    "stats": {
+     "level": 2,
+     "health": 8,
+     "strength": 3,
+     "dexterity": 4,
+     "cunning": 2,
+     "baseDie": "d6"
+    },
+    "equipment": {
+     "weapon": "pyrats-0",
+     "charm": "pyrats-30",
+     "coat": "pyrats-19",
+     "boots": "pyrats-23",
+     "belt": "pyrats-25",
+     "ring": "pyrats-28"
+    },
+    "inventory": [
+     {
+      "itemId": "pyrats-0",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-3",
+      "quantity": 3
+     },
+     {
+      "itemId": "pyrats-13",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-19",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-23",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-25",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-28",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-30",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-33",
+      "quantity": 4
+     },
+     {
+      "itemId": "pyrats-38",
+      "quantity": 1
+     }
+    ],
+    "condition": {
+     "wounds": 4,
+     "courageSpent": 2,
+     "xp": 130,
+     "coins": 57,
+     "training": {
+      "sigilo": 2,
+      "navegacion": 1
+     },
+     "states": [
+      "envenenado",
+      "inspirado"
+     ],
+     "notes": "Le debe un queso al Barón."
+    }
+   },
+   {
+    "id": "pyrats-crew-1",
+    "name": "Grumete Bigotes",
+    "role": "Explorador Ratero",
+    "player": "Jugador 2",
+    "opponent": false,
+    "portrait": 1,
+    "stats": {
+     "level": 1,
+     "health": 6,
+     "strength": 2,
+     "dexterity": 5,
+     "cunning": 3,
+     "baseDie": "d6"
+    },
+    "equipment": {
+     "weapon": "pyrats-1",
+     "offhand": "item-cuchara",
+     "coat": "pyrats-21"
+    },
+    "inventory": [
+     {
+      "itemId": "pyrats-1",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-4",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-12",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-15",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-21",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-34",
+      "quantity": 5
+     },
+     {
+      "itemId": "pyrats-41",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-44",
+      "quantity": 1
+     },
+     {
+      "itemId": "item-cuchara",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-3",
+      "quantity": 2
+     }
+    ],
+    "condition": {
+     "wounds": 0,
+     "courageSpent": 0,
+     "xp": 0,
+     "coins": 20,
+     "training": {},
+     "states": [],
+     "notes": ""
+    }
+   },
+   {
+    "id": "pyrats-crew-2",
+    "name": "Barón Colmillos",
+    "role": "Corsario rival",
+    "player": "",
+    "opponent": true,
+    "portrait": 2,
+    "stats": {
+     "level": 3,
+     "health": 10,
+     "strength": 4,
+     "dexterity": 3,
+     "cunning": 5,
+     "baseDie": "d8"
+    },
+    "equipment": {
+     "head": "pyrats-5"
+    },
+    "inventory": [
+     {
+      "itemId": "pyrats-5",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-7",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-14",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-22",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-27",
+      "quantity": 1
+     },
+     {
+      "itemId": "pyrats-39",
+      "quantity": 1
+     }
+    ],
+    "condition": {
+     "wounds": 0,
+     "courageSpent": 0,
+     "xp": 0,
+     "coins": 20,
+     "training": {},
+     "states": [],
+     "notes": ""
+    }
+   }
+  ],
+  "items": [
+   {
+    "id": "pyrats-0",
+    "name": "Espada Corsaria",
+    "description": "Una hoja curva que ha visto más abordajes que su dueña.",
+    "kidText": "Corta velas y quesos de un tajo.",
+    "slot": "weapon",
+    "rarity": 2,
+    "bonuses": {
+     "dano": 2
+    },
+    "weight": 2,
+    "price": 60,
+    "use": null,
+    "art": 0
+   },
+   {
+    "id": "pyrats-1",
+    "name": "Ballesta Ligera",
+    "description": "Silenciosa, precisa y siempre un poco húmeda.",
+    "kidText": "Dispara lejos sin hacer ruido.",
+    "slot": "weapon",
+    "rarity": 1,
+    "bonuses": {
+     "dano": 1,
+     "punteria": 1
+    },
+    "weight": 3,
+    "price": 45,
+    "use": null,
+    "art": 1
+   },
+   {
+    "id": "pyrats-3",
+    "name": "Poción Curativa",
+    "description": "Sabe a cereza y a tormenta.",
+    "kidText": "Bébela y recupera 3 corazones.",
+    "slot": null,
+    "rarity": 1,
+    "bonuses": {},
+    "weight": 1,
+    "price": 25,
+    "use": {
+     "kind": "heal",
+     "amount": 3
+    },
+    "art": 3
+   },
+   {
+    "id": "pyrats-4",
+    "name": "Brújula Antigua",
+    "description": "No siempre señala el norte. A veces señala lo que buscas.",
+    "kidText": "Te ayuda a no perderte.",
+    "slot": "charm",
+    "rarity": 2,
+    "bonuses": {
+     "navegacion": 1
+    },
+    "weight": 1,
+    "price": 80,
+    "use": null,
+    "art": 4
+   },
+   {
+    "id": "pyrats-5",
+    "name": "Sombrero de Capitán",
+    "description": "Quien lo lleva da órdenes. Quien lo pierde, explicaciones.",
+    "kidText": "¡Ahora mandas tú!",
+    "slot": "head",
+    "rarity": 2,
+    "bonuses": {
+     "carisma": 1
+    },
+    "weight": 1,
+    "price": 90,
+    "use": null,
+    "art": 5
+   },
+   {
+    "id": "pyrats-7",
+    "name": "Mosquete del Vigía",
+    "description": "Tiene una muesca por cada gaviota perdonada.",
+    "kidText": "Acierta desde muy lejos.",
+    "slot": "weapon",
+    "rarity": 2,
+    "bonuses": {
+     "dano": 2,
+     "punteria": 2
+    },
+    "weight": 6,
+    "price": 110,
+    "use": null,
+    "art": 7
+   },
+   {
+    "id": "pyrats-12",
+    "name": "Farol de Tormenta",
+    "description": "Su llama no se apaga ni bajo el agua.",
+    "kidText": "Alumbra las cuevas oscuras.",
+    "slot": "offhand",
+    "rarity": 1,
+    "bonuses": {
+     "percepcion": 2
+    },
+    "weight": 2,
+    "price": 40,
+    "use": null,
+    "art": 12
+   },
+   {
+    "id": "pyrats-13",
+    "name": "Catalejo de Latón",
+    "description": "Tres tramos, dos arañazos y un horizonte entero.",
+    "kidText": "Mira qué hay en la otra isla.",
+    "slot": "offhand",
+    "rarity": 2,
+    "bonuses": {
+     "percepcion": 1,
+     "punteria": 1
+    },
+    "weight": 1,
+    "price": 75,
+    "use": null,
+    "art": 13
+   },
+   {
+    "id": "pyrats-14",
+    "name": "Escudo del Kraken",
+    "description": "Forjado con el bronce de un barco que no volvió.",
+    "kidText": "Ni un pulpo gigante lo rompe.",
+    "slot": "offhand",
+    "rarity": 3,
+    "bonuses": {
+     "defensa": 3
+    },
+    "weight": 5,
+    "price": 190,
+    "use": null,
+    "art": 14
+   },
+   {
+    "id": "pyrats-15",
+    "name": "Gorra de Contramaestre",
+    "description": "Huele a brea y a madrugones.",
+    "kidText": "Te despierta el primero.",
+    "slot": "head",
+    "rarity": 0,
+    "bonuses": {
+     "iniciativa": 1
+    },
+    "weight": 1,
+    "price": 12,
+    "use": null,
+    "art": 15
+   },
+   {
+    "id": "pyrats-19",
+    "name": "Casaca del Almirante",
+    "description": "Los botones dorados paran más balas que la tela.",
+    "kidText": "¡Qué elegante y qué fuerte!",
+    "slot": "coat",
+    "rarity": 3,
+    "bonuses": {
+     "defensa": 2,
+     "carisma": 1
+    },
+    "weight": 4,
+    "price": 220,
+    "use": null,
+    "art": 19
+   },
+   {
+    "id": "pyrats-21",
+    "name": "Camisa de Marinero",
+    "description": "Remendada once veces y todavía con suerte.",
+    "kidText": "Cómoda y calentita.",
+    "slot": "coat",
+    "rarity": 0,
+    "bonuses": {
+     "defensa": 1
+    },
+    "weight": 1,
+    "price": 8,
+    "use": null,
+    "art": 21
+   },
+   {
+    "id": "pyrats-22",
+    "name": "Capa de Niebla",
+    "description": "Tejida la noche en que la luna no quiso salir.",
+    "kidText": "Casi te vuelve invisible.",
+    "slot": "coat",
+    "rarity": 3,
+    "bonuses": {
+     "sigilo": 2,
+     "defensa": 1
+    },
+    "weight": 1,
+    "price": 180,
+    "use": null,
+    "art": 22
+   },
+   {
+    "id": "pyrats-23",
+    "name": "Botas de Cubierta",
+    "description": "No resbalan. Casi nunca.",
+    "kidText": "Para correr sin resbalar.",
+    "slot": "boots",
+    "rarity": 0,
+    "bonuses": {
+     "iniciativa": 1
+    },
+    "weight": 2,
+    "price": 14,
+    "use": null,
+    "art": 23
+   },
+   {
+    "id": "pyrats-25",
+    "name": "Cinturón de Hebilla",
+    "description": "La hebilla desvió una vez un cuchillo.",
+    "kidText": "Un corazón más para ti.",
+    "slot": "belt",
+    "rarity": 0,
+    "bonuses": {
+     "vida": 1
+    },
+    "weight": 1,
+    "price": 10,
+    "use": null,
+    "art": 25
+   },
+   {
+    "id": "pyrats-27",
+    "name": "Anillo de Calavera",
+    "description": "La calavera sonríe cuando el dado cae bien.",
+    "kidText": "El anillo de la buena suerte.",
+    "slot": "ring",
+    "rarity": 3,
+    "bonuses": {
+     "suerte": 2
+    },
+    "weight": 1,
+    "price": 160,
+    "use": null,
+    "art": 27
+   },
+   {
+    "id": "pyrats-28",
+    "name": "Sello de Rubí",
+    "description": "Lacraba cartas de paz. También las otras.",
+    "kidText": "Brilla y todos te escuchan.",
+    "slot": "ring",
+    "rarity": 2,
+    "bonuses": {
+     "carisma": 1
+    },
+    "weight": 1,
+    "price": 120,
+    "use": null,
+    "art": 28
+   },
+   {
+    "id": "pyrats-30",
+    "name": "Colgante de Jade",
+    "description": "Se calienta cuando alguien miente.",
+    "kidText": "Te ayuda a pensar.",
+    "slot": "charm",
+    "rarity": 2,
+    "bonuses": {
+     "astucia": 1
+    },
+    "weight": 1,
+    "price": 130,
+    "use": null,
+    "art": 30
+   },
+   {
+    "id": "pyrats-33",
+    "name": "Queso Curado",
+    "description": "Doce meses en bodega. Ninguna rata sabe cómo sobrevivió.",
+    "kidText": "¡Ñam! Recupera 1 corazón.",
+    "slot": null,
+    "rarity": 0,
+    "bonuses": {},
+    "weight": 1,
+    "price": 4,
+    "use": {
+     "kind": "heal",
+     "amount": 1
+    },
+    "art": 33
+   },
+   {
+    "id": "pyrats-34",
+    "name": "Pan de Barco",
+    "description": "También sirve como ancla de repuesto.",
+    "kidText": "Recupera 1 corazón.",
+    "slot": null,
+    "rarity": 0,
+    "bonuses": {},
+    "weight": 1,
+    "price": 2,
+    "use": {
+     "kind": "heal",
+     "amount": 1
+    },
+    "art": 34
+   },
+   {
+    "id": "pyrats-38",
+    "name": "Mapa del Tesoro",
+    "description": "La equis se mueve si no la miras.",
+    "kidText": "La X marca el lugar.",
+    "slot": null,
+    "rarity": 2,
+    "bonuses": {},
+    "weight": 0,
+    "price": 100,
+    "use": null,
+    "art": 38
+   },
+   {
+    "id": "pyrats-39",
+    "name": "Llave de Hueso",
+    "description": "Abre una sola puerta. Nadie recuerda cuál.",
+    "kidText": "¿Qué puerta abrirá?",
+    "slot": null,
+    "rarity": 2,
+    "bonuses": {},
+    "weight": 0,
+    "price": 40,
+    "use": null,
+    "art": 39
+   },
+   {
+    "id": "pyrats-41",
+    "name": "Cuerda de Cáñamo",
+    "description": "Veinte metros de soluciones.",
+    "kidText": "Para trepar y bajar.",
+    "slot": null,
+    "rarity": 0,
+    "bonuses": {},
+    "weight": 3,
+    "price": 6,
+    "use": null,
+    "art": 41
+   },
+   {
+    "id": "pyrats-44",
+    "name": "Ganzúas Finas",
+    "description": "Seis herramientas y ninguna explicación.",
+    "kidText": "Abre cerraduras difíciles.",
+    "slot": "belt",
+    "rarity": 1,
+    "bonuses": {
+     "cerraduras": 2
+    },
+    "weight": 1,
+    "price": 30,
+    "use": null,
+    "art": 44
+   },
+   {
+    "id": "item-cuchara",
+    "name": "Cuchara de Plata",
+    "description": "Brilla demasiado.",
+    "kidText": "¡Para la sopa!",
+    "slot": "offhand",
+    "rarity": 3,
+    "bonuses": {
+     "carisma": 2,
+     "sigilo": -1
+    },
+    "weight": 2,
+    "price": 33,
+    "use": null,
+    "art": 13
+   }
+  ]
+ },
+ "values": {
+  "pyrats-crew-0": {
+   "attributes": {
+    "strength": 3,
+    "dexterity": 4,
+    "cunning": 3,
+    "health": 9
+   },
+   "combat": {
+    "dano": 5,
+    "defensa": 6,
+    "iniciativa": 5,
+    "punteria": 4
+   },
+   "skills": {
+    "abordaje": 3,
+    "trepar": 3,
+    "sigilo": 6,
+    "cerraduras": 4,
+    "navegacion": 4,
+    "percepcion": 3,
+    "carisma": 5,
+    "curar": 3
+   },
+   "life": 5,
+   "maxLife": 9,
+   "courage": 3,
+   "maxCourage": 5,
+   "load": 19,
+   "maxLoad": 30,
+   "xpForNextLevel": 200,
+   "trainingLeft": 1
+  },
+  "pyrats-crew-1": {
+   "attributes": {
+    "strength": 2,
+    "dexterity": 5,
+    "cunning": 3,
+    "health": 6
+   },
+   "combat": {
+    "dano": 3,
+    "defensa": 6,
+    "iniciativa": 5,
+    "punteria": 6
+   },
+   "skills": {
+    "abordaje": 2,
+    "trepar": 2,
+    "sigilo": 4,
+    "cerraduras": 5,
+    "navegacion": 3,
+    "percepcion": 3,
+    "carisma": 5,
+    "curar": 3
+   },
+   "life": 6,
+   "maxLife": 6,
+   "courage": 4,
+   "maxCourage": 4,
+   "load": 21,
+   "maxLoad": 25,
+   "xpForNextLevel": 100,
+   "trainingLeft": 2
+  },
+  "pyrats-crew-2": {
+   "attributes": {
+    "strength": 4,
+    "dexterity": 3,
+    "cunning": 5,
+    "health": 10
+   },
+   "combat": {
+    "dano": 4,
+    "defensa": 3,
+    "iniciativa": 3,
+    "punteria": 3
+   },
+   "skills": {
+    "abordaje": 4,
+    "trepar": 4,
+    "sigilo": 3,
+    "cerraduras": 3,
+    "navegacion": 5,
+    "percepcion": 5,
+    "carisma": 6,
+    "curar": 5
+   },
+   "life": 10,
+   "maxLife": 10,
+   "courage": 8,
+   "maxCourage": 8,
+   "load": 14,
+   "maxLoad": 35,
+   "xpForNextLevel": 300,
+   "trainingLeft": 6
+  }
+ }
+}
