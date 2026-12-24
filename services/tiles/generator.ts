@@ -93,7 +93,7 @@ class Draft {
   isAll(h: number, t: TerrainId) { return this.six(h).every((c) => c === t); }
   setHex(h: number, t: TerrainId) { this.topo.corners[h].forEach((c) => { this.corners[c] = t; }); }
   walkable(h: number) { return this.six(h).filter((t) => TERRAINS[t].walkable).length >= 3; }
-  link(h: number, e: number, f: EdgeFeature) {
+  link(h: number, e: number, f: EdgeFeature | null) {
     this.features[h][e] = f;
     const n = this.topo.neighbours[h][e];
     if (n >= 0) this.features[n][opposite(e)] = f;
@@ -178,6 +178,16 @@ function areas(d: Draft): { group: Map<number, number>; sizes: number[] } {
   return { group, sizes };
 }
 
+/** Hexes outside every area with some floor of exactly one of them. */
+function touching(d: Draft, group: ReadonlyMap<number, number>): [number, number][] {
+  return d.topo.cells.flatMap((_, h): [number, number][] => {
+    if (group.has(h)) return [];
+    const floor = d.topo.corners[h].filter((c) => TERRAINS[d.corners[c]].walkable);
+    const near = new Set(floor.flatMap((c) => d.topo.cornerHexes[c]).flatMap((n) => group.get(n) ?? []));
+    return near.size === 1 ? [[h, [...near][0]]] : [];
+  });
+}
+
 /** Open the smallest passages that make every walkable area reachable. */
 function connect(d: Draft, floor: TerrainId) {
   for (let guard = 0; guard < 30; guard++) {
@@ -209,6 +219,8 @@ function connect(d: Draft, floor: TerrainId) {
  */
 function burrow(d: Draft, f: 'tunnel' | 'hall', branches: number): boolean {
   const { group, sizes } = areas(d);
+  // hexes that are mostly solid but touch one area can hold its mouth
+  for (const [h, g] of touching(d, group)) group.set(h, g);
   const before = d.features.map((x) => [...x]);
   const dist = (a: number, b: number) => Math.hypot(d.grid.hexes[a].center.x - d.grid.hexes[b].center.x, d.grid.hexes[a].center.y - d.grid.hexes[b].center.y);
   const unit = dist(0, d.topo.neighbours[0].find((n) => n >= 0) ?? 0) || 1;
@@ -240,6 +252,9 @@ function burrow(d: Draft, f: 'tunnel' | 'hall', branches: number): boolean {
 function wallIn(d: Draft, h: number) {
   const ring = d.topo.neighbours[h];
   ring.forEach((n) => d.carve(n, 'grass'));
+  // open country before one of the walls, for the gate
+  const outside = ring.map((n, k) => d.topo.neighbours[n][k]).filter((n) => n >= 0 && d.interior(n));
+  if (outside.length) d.carve(outside[Math.floor(d.rng() * outside.length)], 'grass');
   d.settle();
   ring.forEach((n, k) => d.link(n, d.topo.neighbours[n].indexOf(ring[(k + 1) % 6]), 'rampart'));
 }
@@ -326,8 +341,8 @@ const THEME_FIELDS: Record<BoardThemeId, (d: Draft, seed: number) => void> = {
       if (y < -0.38 + (wet - 0.5) * 0.7) return y < -0.62 + (wild - 0.5) && wet > 0.52 ? 'ice' : 'snow';
       if (Math.hypot(x - 0.42, y - 0.32) < 0.22) return 'temple';
       if (y > 0.3 && x < -0.05 && wet > 0.57) return 'swamp';
-      if (land > 0.52 && fbm(u * 0.33 + 80, v * 0.33, s + 5, 3) > 0.57) return 'peaks';
-      return wild > 0.54 ? 'forest' : 'grass';
+      if (land > 0.52 && fbm(u * 0.33 + 80, v * 0.33, s + 5, 3) > 0.535) return 'peaks';
+      return wild > 0.515 ? 'forest' : 'grass';
     });
   },
   greenwood(d, s) {
@@ -359,8 +374,12 @@ const THEME_FIELDS: Record<BoardThemeId, (d: Draft, seed: number) => void> = {
       const n = fbm(u * 0.34, v * 0.34, s, 4), l = fbm(u * 0.28 + 60, v * 0.28, s + 21, 3);
       if (Math.max(Math.abs(x), Math.abs(y)) > 0.93) return 'rock';
       if (Math.abs(l - 0.5) < 0.035) return 'lava';
-      return n > 0.49 ? 'rock' : 'cave';
+      return n > 0.465 ? 'rock' : 'cave';
     });
+    d.settle();
+    // hollows too small to stand in are filled, so that every cave on the map can be reached
+    const { topo } = d;
+    d.corners.map((t, c) => t === 'cave' && topo.cornerHexes[c].every((h) => !d.walkable(h))).forEach((x, c) => { if (x) d.corners[c] = 'rock'; });
   },
   dungeon(d) {
     const { topo, rng } = d;
@@ -368,14 +387,29 @@ const THEME_FIELDS: Record<BoardThemeId, (d: Draft, seed: number) => void> = {
     const rooms: number[] = [];
     const hexDist = (a: number, b: number) => Math.hypot(d.grid.hexes[a].center.x - d.grid.hexes[b].center.x, d.grid.hexes[a].center.y - d.grid.hexes[b].center.y);
     const step = topo.neighbours[centre[0]].map((n) => hexDist(centre[0], n))[0];
-    for (let i = 0; i < 400 && rooms.length < 4 + topo.cells.length / 16; i++) {
+    for (let i = 0; i < 400 && rooms.length < 4 + topo.cells.length / 12; i++) {
       const h = d.pick(centre)!;
-      if (rooms.every((r) => hexDist(r, h) > step * 2.9)) rooms.push(h);
+      if (rooms.every((r) => hexDist(r, h) > step * 2.6)) rooms.push(h);
     }
     const corridor = new Set<number>();
+    const owner = new Map<number, number>();
     for (const r of rooms) {
       d.setHex(r, 'dungeon');
-      for (const n of topo.neighbours[r]) if (n >= 0 && rng() < 0.62 && d.interior(n)) d.setHex(n, 'dungeon');
+      topo.corners[r].forEach((c) => owner.set(c, r));
+    }
+    // rooms grow while a full hex of wall stays between them, so that there is something to dig corridors through
+    for (const r of rooms) {
+      const size = 1 + Math.floor(rng() * 3);
+      const near = topo.neighbours[r].filter((n) => n >= 0 && d.interior(n)).sort(() => rng() - 0.5);
+      let grown = 0;
+      for (const n of near) {
+        if (grown >= size) break;
+        const around = [n, ...topo.neighbours[n]].filter((x) => x >= 0).flatMap((x) => topo.corners[x]);
+        if (around.some((c) => owner.has(c) && owner.get(c) !== r)) continue;
+        d.setHex(n, 'dungeon');
+        topo.corners[n].forEach((c) => owner.set(c, r));
+        grown++;
+      }
     }
     // join every room with the closest one that is already joined, plus one extra loop
     const joined = [rooms[0]];
@@ -481,7 +515,7 @@ export function generateTileBoard(grid: Grid, orientation: HexOrientation, optio
   const roads = options.roads !== false;
   if (options.theme !== 'dungeon') prepare(d, list, unit, roads, options.theme === 'overworld' && roads && all.length >= 60 && list.includes('castle'));
   if (options.theme === 'caverns') {
-    const branches = Math.round(all.length / 16);
+    const branches = Math.round(all.length / 13);
     if (!burrow(d, 'tunnel', branches)) { connect(d, 'cave'); burrow(d, 'tunnel', branches); }
   }
 
@@ -513,7 +547,10 @@ export function generateTileBoard(grid: Grid, orientation: HexOrientation, optio
     // a walled town always has a way out
     for (const h of d.towns.keys()) {
       const ring = d.topo.neighbours[h].filter((n) => n >= 0);
-      if (ring.some((n) => d.features[n].includes('rampart')) && !d.features[h].includes('path')) route(d, h, (g) => dist(g, h) > unit * 1.5, 'path', () => 0.7 + rng() * 0.9);
+      if (ring.some((n) => d.features[n].includes('rampart')) && !d.features[h].includes('path')
+        && !route(d, h, (g) => dist(g, h) > unit * 1.5, 'path', () => 0.7 + rng() * 0.9)) {
+        ring.forEach((n) => d.features[n].forEach((f, e) => { if (f === 'rampart') d.link(n, e, null); }));
+      }
     }
     for (const [h, id] of d.towns) {
       // finish the exits no road used with a short stub, or give the place up

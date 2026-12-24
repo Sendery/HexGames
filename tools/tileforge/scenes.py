@@ -477,6 +477,8 @@ def dress(S):
             globals()["dress_" + t](S)
     if S.o["child"] == "wall":
         wall_torches(S, "dungeon")
+    if "tunnel" in feats and S.spec["scene"] != "tunnel-web":
+        wall_torches(S, "cave")
     if S.o["river"] is not None:
         for _ in range(26):
             for _ in range(60):

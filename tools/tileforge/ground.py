@@ -329,12 +329,12 @@ def t_rock(f, sd):
     fold = 1 - np.abs(2 * f.n(2.7, 29, 4) - 1)
     crag = smooth(.72, .98, fold)
     cliff = smooth(.0, .09, sd + (m - .5) * .02)
-    deep = smooth(.06, .27, sd)
+    deep = smooth(.045, .17, sd)
     step = np.floor((sd + (n - .5) * .05) / .034) % 2
     h = .2 + .3 * cliff + (tint - .5) * .13 * smooth(0, .09, joint) + crag * .17 + (big - .5) * .16 + (n - .5) * .09 - smooth(.018, 0, joint) * .06 * split
     rockc = ramp(.2 + tint * .22 + n * .45 + (m - .5) * .5 + crag * .3, [(0, "#1d1a1f"), (.35, "#3a3432"), (.65, "#63564d"), (1, "#8d7c6b")])
     lip = ramp(.5 * n + .5 * m + .18 * step, [(0, "#5d4d42"), (.5, "#94806a"), (1, "#cdb899")])
-    c = lerp(rockc * (1 - .42 * deep)[..., None], lip, smooth(.13, .03, sd + (n - .5) * .07) * .8)
+    c = lerp(rockc * (1.05 - .62 * deep)[..., None], lip, smooth(.1, .03, sd + (n - .5) * .06) * .85)
     return surf(h, c * (.62 + .38 * np.maximum(smooth(0, .02, joint + (m - .5) * .014), 1 - split))[..., None])
 
 
@@ -422,6 +422,9 @@ def build(corners, features, seed, res=400):
         if dug:
             sd = dig(f, sd, dug, child)
         A, B = TERRAIN[parent](f, sd * 0 + .5), TERRAIN[child](f, sd)
+        if dug == "tunnel":       # many feet have worn the floor of a tunnel pale
+            worn = smooth(.25, .04, f.line_distance(dug, mouth_end(f, dug, child)))
+            A["c"] = A["c"] * (1 + .5 * worn * (.7 + .6 * f.n(6, 49)))[..., None] * lerp(np.ones(3), np.array([1.05, 1.0, .9]), worn[..., None])
         out = transition(f, parent, child, sd, A, B)
     if parent in ("water", "ice", "lava", "abyss") and child is None:
         sd = np.full_like(x, .5)
@@ -467,14 +470,25 @@ def build(corners, features, seed, res=400):
     return out
 
 
+def mouth_end(f, feature, solid):
+    """Where a corridor stops: inside the room it opens into, or in the middle of the tile."""
+    floor = [i for i, k in enumerate(f.corners) if k != solid]
+    if not floor:
+        return np.zeros(2)
+    if sum(a != b for a, b in zip(f.corners, f.corners[1:] + f.corners[:1])) > 2:      # several rooms: the nearest one
+        exit_ = edge_mid(f.features.index(feature))
+        return min((corner(i) for i in floor), key=lambda c: np.hypot(*(c - exit_))) * .8
+    return np.mean([corner(i) for i in floor], 0) * (.9 if len(floor) < 3 else .6)
+
+
 def dig(f, sd, feature, solid):
     """Carve a corridor: the distance to solid ground shrinks to the distance to the corridor wall."""
     rough = feature == "tunnel"
     exits = sum(k == feature for k in f.features)
-    floor = [corner(i) for i, k in enumerate(f.corners) if k != solid]
-    end = np.mean(floor, 0) * (.9 if len(floor) < 3 else .6) if floor else np.zeros(2)
+    floor = [i for i, k in enumerate(f.corners) if k != solid]
+    end = mouth_end(f, feature, solid)
     d = f.line_distance(feature, end, .07 if rough else 0)
-    w = .185 + ((f.n(3.4, 47, 3) - .5) * .13 * f.inner if rough else 0)
+    w = (.215 if rough else .185) + ((f.n(3.4, 47, 3) - .5) * .13 * f.inner if rough else 0)
     s = d - w
     if not floor and exits != 2:      # dead ends and crossings widen into a small chamber
         r = np.hypot(f.x, f.y) if rough else np.max([f.x * np.cos(t) + f.y * np.sin(t) for t in np.radians(range(0, 360, 60))], 0)

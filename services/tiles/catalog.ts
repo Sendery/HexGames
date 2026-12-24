@@ -180,7 +180,7 @@ const PURE_VARIANTS: Record<TerrainId, number> = {
 };
 
 /** Variants that catch the eye appear less often. */
-const RARE: Record<string, number> = { 'water-2': 0.12, 'sand-2': 0.3, 'sand-3': 0.5, 'snow-2': 0.35, 'grass-4': 0.5, 'grass-5': 0.35, 'grass-6': 0.3, 'cave-4': 0.5, 'rock-2': 0.4, 'rock-3': 0.1, 'dungeon-4': 0.2 };
+const RARE: Record<string, number> = { 'water-2': 0.12, 'sand-2': 0.3, 'sand-3': 0.5, 'snow-2': 0.35, 'grass-4': 0.5, 'grass-5': 0.35, 'grass-6': 0.3, 'cave-4': 0.5, 'rock-2': 0.18, 'rock-3': 0.04, 'dungeon-4': 0.2 };
 
 const pureTiles = TERRAIN_IDS.flatMap((id) =>
   Array.from({ length: PURE_VARIANTS[id] }, (_, v) =>
@@ -243,7 +243,7 @@ const rampartTiles = [
   wallPiece('rampart-straight', 'City wall, straight', [0, 3], 'Battlements between two opposite edges.'),
   wallPiece('rampart-tower', 'City wall with a tower', [0, 3], 'A straight wall with a tower in the middle.', { scene: 'rampart-tower', weight: 0.5 }),
   wallPiece('rampart-curve', 'City wall, wide curve', [0, 2], 'Joins two edges with one between them. Six of them close a ring.'),
-  wallPiece('rampart-houses', 'City wall with houses', [0, 2], 'A wide curve with houses sheltered on the side of edge 1.', { scene: 'rampart-houses', weight: 0.8 }),
+  wallPiece('rampart-houses', 'City wall with houses', [0, 2], 'A wide curve with houses sheltered on the side of edge 1.', { scene: 'rampart-houses', weight: 2.2 }),
   wallPiece('rampart-bend', 'City wall, tight bend', [0, 1], 'Joins two neighbouring edges.'),
   wallPiece('rampart-fork', 'City wall, three ways', [0, 2, 4], 'Three walls meet at a tower.'),
   wallPiece('rampart-gate', 'City gate, straight', [0, 3], 'A gatehouse: the path (edges 1 and 4) goes through the wall (edges 0 and 3).', gateOf([0, 3])),
