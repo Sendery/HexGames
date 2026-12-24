@@ -58,7 +58,7 @@ void main() {
     if (u_object > .5) h *= textureLod(u_data, vec3(v_uv, a_home.w * 2.), 1.).a;
   }
   h *= u_relief;
-  if (part > 1.5) h = -.34 - (part < 2.5 ? u_skirt : 0.);
+  if (part > 1.5) h = (abs(a_kind.x - 4.) < .5 ? -.7 : -.34) - (part < 2.5 ? u_skirt : 0.);  // chasms are deeper than a tile
   float scale = a_turn.z * a_state.z * u_gap;
   vec3 L = vec3(q * scale, h * a_turn.z * (u_object > .5 ? a_state.z : 1.));
 
@@ -258,7 +258,19 @@ void main() {
     c *= 1. + tone * vec3(.42, .3, .12) * (1. - step(.04, fluid));
   }
 
-  if (!image && fluid > .02 && fluidKind > .5 && v_part < .5) {
+  if (fluidKind > 8.5) {                  // portal: 9 as an object, 10 as a tile
+    float r = length(v_local) / (fluidKind < 9.5 ? .74 : .46);
+    float k = smoothstep(.15, .5, glow) * smoothstep(1., .9, r);
+    float a = atan(v_local.y, v_local.x) + 2.6 / (r + .28) + t * 1.3 * u_alive;
+    float arms = pow(.5 + .5 * sin(a * 3. + fbm(v_local * 4. - t * .3) * 2.5), 1.6);
+    vec3 whirl = mix(vec3(.05, .01, .22), vec3(.12, .34, .95), arms) + vec3(.55, .25, .9) * smoothstep(.75, 1., r) + vec3(.7, .85, 1.) * smoothstep(.3, 0., r);
+    c = mix(c, whirl, k);
+    glow *= 1. - k * .45;
+  } else if (u_object > .5 && glow > .2) {  // embers, potions and crystals shimmer
+    float boil = fbm(v_local * 5. + vec2(seed * 30., -t * .8 * u_alive)) * .65 + noise(v_local * 11. + vec2(t * .9 * u_alive, seed * 9.)) * .35;
+    c *= mix(1., .35 + boil * 1.2, smoothstep(.2, .6, glow));
+    glow *= .8;
+  } else if (!image && fluid > .02 && fluidKind > .5 && v_part < .5) {
     float live = max(u_alive, 0.);
     float tt = t * live;
     if (fluidKind < 1.5) {              // water
@@ -375,7 +387,9 @@ void main() {
     col = col * (1. - burn * .8) + burn * burn * (v_state.y < 0. ? vec3(.12, .5, 1.6) : vec3(1.5, .42, .05)) + core * vec3(.9, .8, .6);  // cold magic when it is being made, fire when it goes
   }
   if (v_state.y >= 0. && v_state.y < 1.2) col = u_object > .5 ? col + exp(-v_state.y * 4.) * vec3(.3, .42, .8) : col * (1. + exp(-v_state.y * 7.) * .7);
-  col = col / (1. + max(vec3(0.), col - .75) * .55);
+  // strong light keeps part of its hue instead of burning to white
+  float top = max(col.r, max(col.g, col.b));
+  col = mix(col / (1. + max(vec3(0.), col - .75) * .55), col / max(top, .001) * min(top / (1. + max(0., top - .75) * .55), 1.), .6 * smoothstep(.75, 1.6, top));
   col = pow(max(col, 0.), vec3(1. / 2.2));
   o = vec4(col * alpha, alpha);
 }`;

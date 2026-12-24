@@ -237,7 +237,7 @@ export class BoardEngine {
       const changed = before && (before.layer !== layer || Math.abs(before.rot - rot) > 1e-3);
       this.cells.push({
         id: hex.id, site: { x: hex.center.x / this.size, y: hex.center.y / this.size, rnd: seedOf(hex.id) },
-        rot, layer, fluid: def ? FLUID_INDEX[def.fluid] : 0, lift: p?.lift ?? 0, opacity: p?.opacity ?? 1,
+        rot, layer, fluid: def?.id === 'dungeon-portal' ? 10 : def ? FLUID_INDEX[def.fluid] : 0, lift: p?.lift ?? 0, opacity: p?.opacity ?? 1,
         landed: changed || (!before && !newBoard && !first) ? now : before?.landed ?? -1e3,
       });
     }
@@ -348,6 +348,7 @@ export class BoardEngine {
     const light = LIGHT_PRESETS[stage.light];
     const calm = this.options.reducedMotion;
     const poses = this.poses(now);
+    this.ground = poses;
     const unit = view.scale * this.size * dpr;
     const shake = calm ? 0 : this.tremor * 0.16;
     const sx = Math.sin(now * 61) * shake + Math.sin(now * 37 + 1) * shake * 0.6, sy = Math.cos(now * 53) * shake + Math.sin(now * 41) * shake * 0.6;
@@ -541,6 +542,7 @@ export class BoardEngine {
   }
   private shown = 0;
   private skirt = 0;
+  private ground: Pose[] = [];
 
   private bind(unit: number, kind: number, tex: WebGLTexture | null, at: WebGLUniformLocation | null) {
     this.gl.activeTexture(this.gl.TEXTURE0 + unit);
@@ -573,10 +575,14 @@ export class BoardEngine {
       }
       const inK = this.options.reducedMotion ? 1 : clamp(age / 1.1), outK = o.gone < 0 ? 0 : clamp((now - o.gone) / 0.8);
       if (outK > 0 && outK < 0.1 && !maps) this.sparks(o.x, o.y, now, 12, 5, 1.2, 0.1);
+      // it goes wherever its tile goes
+      const i = this.cells.findIndex((c) => Math.abs(c.site.x - o.x) + Math.abs(c.site.y - o.y) < 0.01);
+      const g = this.ground[i], own = i >= 0 ? this.cells[i] : undefined;
+      const seen = g ? g.opacity * own!.opacity * (Math.cos(g.tilt) > 0 ? 1 : 0) : 1;
       const pop = 1 + Math.sin(inK * Math.PI) * 0.22 * (1 - inK) - outK * 0.25;
       data.push(
-        o.x, o.y, o.angle, layer, 0, o.x % 1, 0.02, o.opacity, 0, 0, Math.sin(inK * Math.PI) * 0.35 * (1 - inK), (1 - inK) ** 2 * 1.2,
-        0, 0, pop, 1, Math.max(1 - inK * 1.25, outK), age, o.scale * 1.15, 0, 0, 0, 0, 0,
+        o.x, o.y, o.angle, layer, o.object === 'portal' ? 9 : 0, o.x % 1, 0.02 + (own?.lift ?? 0), o.opacity, g?.x ?? 0, g?.y ?? 0, Math.sin(inK * Math.PI) * 0.35 * (1 - inK) + (g?.z ?? 0), (1 - inK) ** 2 * 1.2,
+        g?.tilt ?? 0, g?.axis ?? 0, pop, seen, Math.max(1 - inK * 1.25, outK, g?.dissolve ?? 0), age, o.scale * 1.15, 0, 0, 0, 0, 0,
       );
     }
     if (!data.length) return;
