@@ -176,6 +176,7 @@ export const DEFAULT_WORKSPACE_UI_STATE: WorkspaceUIState = {
     search: '',
   },
   viewportCommand: null,
+  boardEffect: null,
   eventEditor: null,
   locale: '',
 };
@@ -196,6 +197,7 @@ export const resetSessionUiState = (prev: WorkspaceUIState, view: View): Workspa
   activeDialogueLineIndex: null,
   eventEditor: null,
   viewportCommand: null,
+  boardEffect: null,
   storyAutoPlay: false,
   focusedChapterId: null,
   // Tags and categories belong to the old map: a leftover filter would hide everything

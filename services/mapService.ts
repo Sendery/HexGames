@@ -418,7 +418,7 @@ export const drawMap = (
   const { hexes, annotations, config, regions } = mapData;
   const orientation = config.orientation ?? DEFAULT_HEX_ORIENTATION;
 
-  ctx.drawImage(image, 0, 0, config.imageWidth, config.imageHeight);
+  if (!options.pictureBelow) ctx.drawImage(image, 0, 0, config.imageWidth, config.imageHeight);
 
   const hexMap = new Map(hexes.map((h) => [h.id, h]));
   const selectedHexesSet = new Set(options.selectedRegionHexIds ?? []);

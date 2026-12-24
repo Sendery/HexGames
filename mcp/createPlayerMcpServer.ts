@@ -1,3 +1,4 @@
+import { groundOf } from '../services/tiles/boardOps';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { workspaceStore } from '../server/workspaceStore';
@@ -103,6 +104,7 @@ export function createPlayerMcpServer(token: string): McpServer {
         hexId,
         q: hex.q,
         r: hex.r,
+        ground: groundOf(map, hexId),
         regions: map.regions.filter((r) => r.hexIds.includes(hexId)).map((r) => r.name),
         events: map.annotations.filter((a) => a.hexId === hexId),
       });

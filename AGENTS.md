@@ -58,7 +58,9 @@ a lost MCP reply. Read the current game before deciding whether another action i
   - `services/storyChapters.ts`: Story › Chapters tree (`buildChapterTree`, `createChapter`, `moveChapter`, `deleteChapter`), links written as `@[label](kind:id)` (`parseChapterContent`, `resolveMention`, `findBrokenMentions`) and `generateStoryMarkdown`. Chapter text is plain text and is never rendered as HTML.
   - `data/starterRules.ts`: the starter rule book, added only on request (`load_starter_rules`, **Load starter rules**).
   - `services/playerView.ts`: what players may see (`isEventVisibleToPlayers`, `filterMapForPlayers`, `buildPlayerTableState`), used by the player API, the player MCP, `get_player_view` and **Preview as player**.
-- **Shared UI state (`WorkspaceUIState` in `types.ts`)**: `view` (setup / editor = Map / timeline / story / compendium / table / export), Compendium tab and filters (`compendiumTab`, `compendiumFilters`), open chapter (`focusedChapterId`), turn filter, current turn, playback, focused hex/event, measurement, active tool, sidebar tab, timeline tab and filters, story mode / beat / line / auto-play, layers, event filters, open event dialog (`eventEditor`) and one-shot camera commands (`viewportCommand`, identified by a `nonce`).
+  - `services/tiles/*`: tile boards. `catalog.ts` (terrains, tiles, objects: the only place where pieces are declared), `layout.ts` (sockets, rotation, `validateBoard`, `fittingTiles`), `generator.ts` (themes, sketches, painting, gap filling), `stage.ts` (light, weather, entrance, objects, GIF overlays, zones, effects), `boardOps.ts` (every edit as a pure `MapData → MapData` function), `lighting.ts` and `softRender.ts` (still picture). Read [docs/tiles.md](docs/tiles.md) before you design a board or add a piece.
+- **Living board (`components/board/*`)**: `engine.ts` + `shaders.ts` + `motion.ts` draw the board with WebGL2 (tiles, light, water, lava, wind, weather, entrances, effects); `OverlayLayer.tsx` lays GIFs over it; `BoardPanel.tsx` is Map › Board; `BoardScreen.tsx` is the projector screen (`/?screen=board`). Image maps use the same engine once **Living board** is on. `MapData.image` always holds a picture of the board: `server/boardRendering.ts` redraws it after each edit (no undo step), so exports, PyRats and browsers without WebGL need nothing special.
+- **Shared UI state (`WorkspaceUIState` in `types.ts`)**: `view` (setup / editor = Map / timeline / story / compendium / table / export), Compendium tab and filters (`compendiumTab`, `compendiumFilters`), open chapter (`focusedChapterId`), turn filter, current turn, playback, focused hex/event, measurement, active tool, sidebar tab, timeline tab and filters, story mode / beat / line / auto-play, layers, event filters, open event dialog (`eventEditor`) and one-shot camera commands (`viewportCommand`) and board effects (`boardEffect`), both identified by a `nonce`.
 - **Workspace store (`server/workspaceStore.ts`)**: authoritative `mapData` + `uiState`, SSE broadcast, **shared undo/redo history** (browser and agents use the same stack; rapid browser syncs are coalesced), `lastAgentActivityAt` (drives the "Agent active" badge) and **turn playback** (the server advances `currentTurn` while `isPlaying`, so every screen moves together).
 - **Session store (`server/sessionStore.ts`)**: room code, players (token per seat) and the Game Master key (`HEXMAP_GM_KEY` or random, printed at startup).
 - **Root in the browser (`Root.tsx`)**: decides the seat: Game Master app (`App.tsx`), player app (`components/PlayerApp.tsx`) or join screen (`components/session.tsx`).
@@ -102,6 +104,18 @@ a lost MCP reply. Read the current game before deciding whether another action i
 | Story thread | Line of the story an event belongs to; a lane in the Story flow | `thread` |
 | Story flow | Timeline tab: threads as lanes, follow-up links as arrows | `timelineTab: 'flow'`, `get_story_flow` |
 | Decision | The choice written on a follow-up link; an event with several follow-ups is a decision point | `linkLabels`, `link_events` (`decision`) |
+| Tile board | Map built from catalogue pieces that fit together; the alternative to an image map | `MapData.board`, `create_tile_board` |
+| Tile | One hexagonal piece of the catalogue, with a rotation | `TileDef`, `place_tile` |
+| Terrain | What a tile corner is made of (grass, sand, lava...) | `TerrainId`, `paint_board_terrain` |
+| Special place / landmark | Tile with scenery: village, altar, shipwreck... | tag `landmark` |
+| Line | Path, river, city wall, cave tunnel or dungeon corridor drawn from hex to hex | `EdgeFeature`, `draw_board_line` |
+| Zone | Hexes on fire, flooded, frozen or poisoned until somebody cleans them | `BoardZone`, `save_board_zone` |
+| Living board | Wind, waves, light and weather moving on the map | `BoardStage.alive`, `set_board_stage` |
+| Object | Free-standing piece (chest, portal...) that appears and vanishes by magic | `BoardObject`, `save_board_object` |
+| Animated overlay | GIF laid over a hex, a region or the whole board | `BoardOverlay`, `save_board_overlay` |
+| Entrance | How the board builds itself (fall from the ceiling, magic...) | `BoardStage.entrance` |
+| Board effect | One-shot effect everybody sees (earthquake, meteor, ghost...) | `boardEffect`, `play_board_effect` |
+| Projector screen | Only the board, full screen | `/?screen=board` |
 | Merge | An event several links arrive at: threads join there | `StoryFlowNode.isMerge` |
 
 ## 3. Complete Interactive Capability ↔ MCP Tool Matrix
@@ -117,6 +131,7 @@ a lost MCP reply. Read the current game before deciding whether another action i
 | Game session | Remove a player / New room code | `remove_player`, `rotate_room_code` (not undoable: players must join again) |
 | Game session | Preview as player | `set_layer_visibility` (`previewPlayerView`), `get_player_view` |
 | **Setup** | Procedural map (theme, seed, aspect ratio) | `create_procedural_map` |
+| Setup › Tile board | Theme, size, outline, orientation, seed, special places, roads and rivers; or draw it with letters | `create_tile_board` (`theme` or `sketch`; `encounter` saves it as an encounter), `list_board_catalogue` |
 | Setup | AI map from a prompt | `generate_ai_map` |
 | Setup | Upload an image | `create_map` (`imageDataUrl`) |
 | Setup | Load a `.json` project | `import_map_json` |
@@ -128,11 +143,20 @@ a lost MCP reply. Read the current game before deciding whether another action i
 | Map › canvas | Measure distance between two hexes | `measure_hex_distance` |
 | Map › canvas | Zoom in/out, fit, center (wheel, +/−/0 buttons) | `control_viewport` |
 | Map › Layers menu | Grid, coordinates, regions, region tint, event links, story path, grid opacity, hover magnifier | `set_layer_visibility` |
-| Map › sidebar | Events / Regions tabs | `navigate` (`sidebarTab`) |
+| Map › sidebar | Events / Regions / Board tabs | `navigate` (`sidebarTab`) |
 | Map › Events tab | Search, status and category filters, "Show everything" | `set_event_filters` |
 | Map › Events tab | List events, jump to one | `list_events`, `select_hex` |
 | Map › Regions tab | Create region (paint hexes), edit, recolor, delete | `create_region`, `update_region`, `delete_region` |
 | Map › Regions tab | Click a region to center it | `control_viewport` (`center_region`) |
+| **Map › Board** | Effects: build the board, take it away, earthquake, meteor, ghost... on the selected hex | `play_board_effect` |
+| Map › Board | How the board appears; light, weather, wind, joints, depth | `set_board_stage`, `get_tile_board` |
+| Map › Board › Tiles | Paint a terrain, remove a tile, fill the holes | `paint_board_terrain`, `remove_tiles`, `fill_board_gaps` |
+| Map › Board › Tiles | Drag a path, river, city wall, cave tunnel or dungeon corridor; erase a line | `draw_board_line` |
+| Map › Board › Zones | Paint fire, water, ice or poison; strength, from a turn, hide from players, clean | `save_board_zone`, `remove_board_zone` |
+| Map › Board › Tiles | Tiles that fit on the selected hex; transparency and height | `list_fitting_tiles`, `place_tile`, `set_tile_look` |
+| Map › Board › Tiles | Shuffle, change theme | `redesign_board` |
+| Map › Board › Objects | Place, show from a turn, hide from players, remove | `save_board_object`, `remove_board_object` |
+| Map › Board › Animated overlays | Library or your own GIF; where, size, opacity, blend, turn, visibility | `save_board_overlay`, `remove_board_overlay` |
 | Map › spatial queries | Neighbours / radius, list hexes | `get_hexes_in_radius`, `list_hexes` |
 | **Map › timeline bar** | All turns / By turn, previous / next, pick a turn | `set_active_turn`, `control_playback` |
 | Map › timeline bar | Play / pause (P) | `control_playback` |
@@ -187,7 +211,7 @@ a lost MCP reply. Read the current game before deciding whether another action i
 | Player | Rules in play (active rules, search, category) | `/mcp/player`: `list_rules` |
 | Player | Layers (grid, coordinates, region tint, opacity), camera, selection | Local to the player's device (see exceptions) |
 
-**Documented exceptions (browser-only by nature):** mouse hover preview and hover magnifier rendering, tooltips, toasts, folding the index to icons, onboarding guide, keyboard-shortcuts dialog, microphone recording in Story › Edit (agents pass `audioUrl` data URLs or use `generate_ai_dialogue_audio`), OS file pickers (agents pass data URLs / JSON), file downloads (agents receive the content from `export_map`), the browser-local "Resume your last map" draft (`localStorage`; agents use the live server workspace instead), **each player's own view** (language, layers, camera and selection live on the player's device; players never change the shared workspace), the join screen and typing the Game Master key (agents authenticate with the key or the player token instead).
+**Documented exceptions (browser-only by nature):** mouse hover preview and hover magnifier rendering, tooltips, toasts, folding the index to icons, onboarding guide, keyboard-shortcuts dialog, microphone recording in Story › Edit (agents pass `audioUrl` data URLs or use `generate_ai_dialogue_audio`), OS file pickers (agents pass data URLs / JSON), file downloads (agents receive the content from `export_map`), the browser-local "Resume your last map" draft (`localStorage`; agents use the live server workspace instead), **the projector screen's own adjustment** (zoom, position, turn, mirror, grid, labels: each projector keeps its own), **each player's own view** (language, layers, camera and selection live on the player's device; players never change the shared workspace), the join screen and typing the Game Master key (agents authenticate with the key or the player token instead).
 
 | Encounters | Preview/open a linked map, return to overview, import or replace, delete | `list_encounters`, `get_encounter`, `save_encounter`, `delete_encounter`, `select_encounter` (GM; mobile uses `/api/play/encounter` with a paired key) |
 | Encounters | Inspect a revealed child without switching the room | Player MCP `inspect_encounter` and authenticated `/api/table/encounter/:id`; only unlocked metadata |

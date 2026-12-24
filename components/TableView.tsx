@@ -15,7 +15,8 @@ export const TableView: React.FC<{
   onRotate: () => void;
   onRemovePlayer: (playerId: string) => void;
   onPreview: () => void;
-}> = ({ mapData, session, gmKey, onRotate, onRemovePlayer, onPreview }) => (
+  onEffects: () => void;
+}> = ({ mapData, session, gmKey, onRotate, onRemovePlayer, onPreview, onEffects }) => (
   <div className="w-full max-w-[1320px] mx-auto p-4 lg:p-5 space-y-5">
     <div className="flex items-end gap-4">
       <Glyph name="table" className="w-12 h-12 text-sky-400" />
@@ -30,6 +31,14 @@ export const TableView: React.FC<{
         <SessionPanel session={session} gmKey={gmKey} onRotate={onRotate} onRemovePlayer={onRemovePlayer} onPreview={onPreview} />
       </section>
       <div className="space-y-6 min-w-0">
+        <section className="panel space-y-3 p-6 text-slate-200">
+          <h2 className="text-2xl leading-7 text-slate-50">{t('Projector screen')}</h2>
+          <p className="text-sm">{t('Only the board, full screen, for the projector over the table. It follows the turn, the open encounter and every effect.')}</p>
+          <div className="flex flex-wrap gap-2">
+            <a href="/?screen=board" target="_blank" rel="noreferrer" className="btn btn-primary">{t('Open the projector screen')}</a>
+            <button type="button" className="btn btn-quiet" onClick={onEffects}>{t('Board and effects')}</button>
+          </div>
+        </section>
         <ProjectionControl mapData={mapData} gmKey={gmKey} />
         <PlayPair gmKey={gmKey} />
         <AdventureQr mapData={mapData} gmKey={gmKey} />

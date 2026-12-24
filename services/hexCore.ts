@@ -1,4 +1,5 @@
 import { readEncounters } from './encounters';
+import { normalizeBoard, normalizeStage } from './tiles/stage';
 import {
   Annotation,
   AnnotationCategory,
@@ -509,9 +510,16 @@ export const getNextLinearOrder = (mapData: MapData): number => {
   return maxOrder + 1;
 };
 
+/** Tiles and stage only appear on maps that use them, so image maps keep their old JSON. */
+const hydrateBoard = (data: MapData): Pick<MapData, 'board' | 'stage'> => {
+  const board = normalizeBoard(data.board, data.hexes || []);
+  return { ...(board ? { board } : {}), ...(data.stage ? { stage: normalizeStage(data.stage, Boolean(board)) } : {}) };
+};
+
 export const newAdventureId = (): string => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, "0")).join("");
 
 export const hydrateMapData = (data: MapData): MapData => ({
+  ...hydrateBoard(data),
   adventureId: typeof data.adventureId === "string" && /^[0-9a-f]{32}$/.test(data.adventureId) ? data.adventureId : newAdventureId(),
   name: data.name || 'Untitled Realm',
   image: data.image,

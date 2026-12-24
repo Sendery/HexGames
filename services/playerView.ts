@@ -1,6 +1,7 @@
 import { Annotation, GameRule, MapData, PlayerTableState, Region, WorkspaceUIState } from '../types';
 import { encounterSummary, playingEncounter, visibleEncounters } from './encounters';
 import { isAnnotationActiveOnTurn } from './hexCore';
+import { filterStageForPlayers } from './tiles/stage';
 
 /**
  * What players are allowed to see. DOM-free, used by the server (player stream,
@@ -63,6 +64,8 @@ export function filterMapForPlayers(mapData: MapData, currentTurn: number): NonN
     regions: mapData.regions.filter(isRegionVisibleToPlayers),
     annotations,
     config: mapData.config,
+    ...(mapData.board ? { board: mapData.board } : {}),
+    ...(mapData.stage ? { stage: filterStageForPlayers(mapData.stage, currentTurn) } : {}),
     timeline,
     rules,
     ruleCategories: (mapData.ruleCategories || []).filter((c) => usedCategories.has(c.id)),
@@ -71,7 +74,7 @@ export function filterMapForPlayers(mapData: MapData, currentTurn: number): NonN
 
 export function buildPlayerTableState(
   mapData: MapData | null,
-  ui: Pick<WorkspaceUIState, 'currentTurn' | 'isPlaying'> & Partial<Pick<WorkspaceUIState, 'activeEncounterId'>>,
+  ui: Pick<WorkspaceUIState, 'currentTurn' | 'isPlaying'> & Partial<Pick<WorkspaceUIState, 'activeEncounterId' | 'boardEffect'>>,
   version: number,
   roomCode: string
 ): PlayerTableState {
@@ -88,6 +91,7 @@ export function buildPlayerTableState(
     hasMap: Boolean(mapData),
     map: display ? filterMapForPlayers(display, currentTurn) : null,
     imageKey: display ? imageKeyOf(display.image) : null,
+    boardEffect: ui.boardEffect ?? null,
     currentTurn,
     isPlaying: ui.isPlaying,
     activePhase: phase?.title ?? null,

@@ -11,7 +11,7 @@ export function createLiveMcpForward(baseUrl: string): LiveMcpForward {
     // The local HTTP MCP is stateless. A failed operation is never replayed to a
     // separate standalone instance or automatically retried.
     const transport = new StreamableHTTPClientTransport(endpoint);
-    const timeout = { timeout: 5000 };
+    const timeout = { timeout: 20_000 }; // drawing a tile board can take a few seconds
     try {
       await client.connect(transport, timeout);
       const result = await client.callTool({ name, arguments: args }, undefined, timeout);

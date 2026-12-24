@@ -46,6 +46,10 @@ import { CoordinatorConsole } from './CoordinatorConsole';
 import { CharacterManager } from './CharacterManager';
 import { DialogueStudioModal } from './DialogueStudioModal';
 import { FollowUpDraft } from './EventFormModal';
+import LivingBoard from './board/LivingBoard';
+import BoardPanel, { BoardBrush } from './board/BoardPanel';
+import { drawOnBoard, paintHexes, removeTiles } from '../services/tiles/boardOps';
+import { paintZone, saveObject, saveOverlay } from '../services/tiles/stage';
 import { ChaptersPanel } from './ChaptersPanel';
 import { MentionKind } from '../services/storyChapters';
 import { ConfirmRequest, Notify, Tabs } from './ui';
@@ -344,6 +348,11 @@ const MapEditor: React.FC<MapEditorProps> = ({
   const [isLayersOpen, setIsLayersOpen] = useState(false);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [regionEditState, setRegionEditState] = useState<RegionEditState>(EMPTY_REGION_EDIT);
+  /** What a click does while the Board tab is open. */
+  const [boardBrush, setBoardBrush] = useState<BoardBrush | null>(null);
+  const brush = sidebarTab === 'board' && !readOnly && regionEditState.mode !== 'selecting' ? boardBrush : null;
+  /** Labels and grid wait until the board has been built. */
+  const [boardSettled, setBoardSettled] = useState(true);
   const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(ONBOARDING_KEY) === '1';
@@ -573,7 +582,9 @@ const MapEditor: React.FC<MapEditorProps> = ({
     ctx.save();
     ctx.translate(viewState.offsetX, viewState.offsetY);
     ctx.scale(viewState.scale, viewState.scale);
+    // The picture itself is drawn underneath by LivingBoard
     drawMap(ctx, mapData, image, hoveredHex, hoverZoomLevel, {
+      pictureBelow: true,
       visibleCategories,
       visibleStatuses,
       currentTurn: effectiveTurn,
@@ -767,6 +778,29 @@ const MapEditor: React.FC<MapEditorProps> = ({
     };
   };
 
+  const brushedRef = useRef(new Set<string>());
+  /** One brush stroke is applied when the button is released, so it is a single undo step. */
+  const applyBrush = () => {
+    const ids = [...brushedRef.current];
+    brushedRef.current.clear();
+    if (!brush || !ids.length) return;
+    try {
+      let next = mapData;
+      if (brush.kind === 'terrain') next = paintHexes(next, ids, brush.terrain).map;
+      else if (brush.kind === 'erase') next = removeTiles(next, ids);
+      else if (brush.kind === 'zone') next = paintZone(next, ids, brush.zone);
+      else if (brush.kind === 'line') {
+        if (ids.length < 2) return notify(t('Drag over at least two hexes to draw it.'), { tone: 'info' });
+        next = drawOnBoard(next, ids, brush.feature).map;
+      }
+      else if (brush.kind === 'object') next = saveObject(next, { object: brush.object, hexId: ids[0], angle: Math.floor(Math.random() * 360) }).map;
+      else next = saveOverlay(next, { source: brush.source, target: { kind: 'hex', hexId: ids[0] } }).map;
+      setMapData(next);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error), { tone: 'warning' });
+    }
+  };
+
   const handleMouseDown = (event: React.MouseEvent<HTMLCanvasElement>) => {
     pointerDownPosRef.current = { x: event.clientX, y: event.clientY };
     lastPanPosRef.current = { x: event.clientX, y: event.clientY };
@@ -775,6 +809,15 @@ const MapEditor: React.FC<MapEditorProps> = ({
 
     if (event.button === 1 || event.shiftKey || spacePressedRef.current || activeTool === 'pan') {
       isPanningRef.current = true;
+      return;
+    }
+
+    if (brush && event.button === 0) {
+      const hex = findHexAt(getTransformedPoint(event.clientX, event.clientY), mapData.hexes, mapData.config.hexSize);
+      if (hex) {
+        isPaintingRegionRef.current = true;
+        brushedRef.current.add(hex.id);
+      }
       return;
     }
 
@@ -818,6 +861,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
     const hex = findHexAt(getTransformedPoint(event.clientX, event.clientY), mapData.hexes, mapData.config.hexSize);
     setHoveredHex(hex || null);
 
+    if (isPaintingRegionRef.current && brush && hex && ['terrain', 'erase', 'zone', 'line'].includes(brush.kind)) brushedRef.current.add(hex.id);
     if (isPaintingRegionRef.current && regionEditState.mode === 'selecting' && hex) {
       setRegionEditState((prev) => {
         const has = prev.hexIds.has(hex.id);
@@ -841,6 +885,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
     const wasDrag = didDragRef.current;
     const wasPainting = isPaintingRegionRef.current;
     endPointerInteraction();
+    if (wasPainting && brush) return applyBrush();
     if (wasDrag || wasPainting || event.button !== 0) return;
 
     const hex = findHexAt(getTransformedPoint(event.clientX, event.clientY), mapData.hexes, mapData.config.hexSize);
@@ -1429,7 +1474,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
                 items={[
                   {
                     id: 'events',
-                    label: <><Glyph name="events" /> {t('Events')}</>,
+                    label: t('Events'),
                     badge: (
                       <span className="text-xs font-mono text-slate-400 tabular-nums">
                         {filteredAnnotations.length}
@@ -1438,11 +1483,12 @@ const MapEditor: React.FC<MapEditorProps> = ({
                   },
                   {
                     id: 'regions',
-                    label: <><Glyph name="region" /> {t('Regions')}</>,
+                    label: t('Regions'),
                     badge: (
                       <span className="text-xs font-mono text-slate-400 tabular-nums">{mapData.regions.length}</span>
                     ),
                   },
+                  ...(readOnly ? [] : [{ id: 'board' as const, label: t('Board') }]),
                 ]}
               />
             </div>
@@ -1618,6 +1664,20 @@ const MapEditor: React.FC<MapEditorProps> = ({
                 </>
               )}
 
+              {sidebarTab === 'board' && !readOnly && (
+                <BoardPanel
+                  mapData={mapData}
+                  setMapData={setMapData}
+                  focusedHexId={focusedHexId}
+                  currentTurn={currentTurn}
+                  turnLabel={turnLabel}
+                  brush={boardBrush}
+                  onBrush={setBoardBrush}
+                  onEffect={(boardEffect) => onUiChange({ boardEffect })}
+                  onError={(message) => notify(message, { tone: 'warning' })}
+                />
+              )}
+
               {sidebarTab === 'regions' && (
                 <div className="space-y-3">
                   {regionEditState.mode !== 'inactive' && !readOnly ? (
@@ -1717,6 +1777,14 @@ const MapEditor: React.FC<MapEditorProps> = ({
             aria-label={t('Map canvas')}
             className="h-full bg-[#0d0805] relative overflow-hidden shadow-[inset_0_0_50px_rgb(0_0_0/0.8)]"
           >
+            <LivingBoard
+              mapData={mapData}
+              view={viewState}
+              turn={effectiveTurn}
+              effect={ui.boardEffect}
+              active={isMapView}
+              onSettled={setBoardSettled}
+            />
             <canvas
               ref={canvasRef}
               tabIndex={0}
@@ -1728,12 +1796,17 @@ const MapEditor: React.FC<MapEditorProps> = ({
               onMouseUp={handleMouseUp}
               onDoubleClick={handleDoubleClick}
               onMouseLeave={() => {
+                if (isPaintingRegionRef.current && brush) applyBrush();
                 setHoveredHex(null);
                 endPointerInteraction();
               }}
               onWheel={handleWheel}
-              style={{ cursor: canvasCursor }}
-              className="block w-full h-full select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+              style={{
+                cursor: brush ? 'cell' : canvasCursor,
+                opacity: boardSettled ? 1 : 0,
+                transform: 'translate(var(--shake-x, 0), var(--shake-y, 0))',
+              }}
+              className="relative block w-full h-full select-none transition-opacity duration-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
             />
 
             {/* Tools (top left) */}

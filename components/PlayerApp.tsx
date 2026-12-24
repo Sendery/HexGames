@@ -155,8 +155,9 @@ const PlayerApp: React.FC<{
       currentTurn: table?.currentTurn ?? 1,
       isPlaying: table?.isPlaying ?? false,
       turnFilterEnabled: true,
+      boardEffect: table?.boardEffect ?? null,
     }),
-    [localUi, table?.currentTurn, table?.isPlaying]
+    [localUi, table?.currentTurn, table?.isPlaying, table?.boardEffect]
   );
 
   const noop = useCallback(() => undefined, []);

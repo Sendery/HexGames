@@ -19,6 +19,7 @@ import {
   generateAiSpeechAudio,
 } from './server/aiDialogueGenerator';
 import { workspaceStore } from './server/workspaceStore';
+import { watchBoards } from './server/boardRendering';
 import { sessionStore } from './server/sessionStore';
 import { EncounterSelection, setEncounterSelection } from './mcp/encounterTools';
 import { playbackMap, visibleEncounters } from './services/encounters';
@@ -101,6 +102,7 @@ function geminiErrorStatus(message: string): number {
 
 async function startServer() {
   workspaceStore.playbackEnabled = true;
+  watchBoards(workspaceStore);
   const app = express();
 
   // Everything that reads the full workspace or changes it is for the Game Master only.
