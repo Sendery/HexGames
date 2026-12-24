@@ -372,7 +372,7 @@ void main() {
     float cut = v_state.x * 1.05;
     if (k < cut) discard;
     float burn = smoothstep(.085, 0., k - cut), core = smoothstep(.025, 0., k - cut);
-    col = col * (1. - burn * .8) + burn * burn * vec3(1.5, .42, .05) + core * vec3(1., .75, .35);
+    col = col * (1. - burn * .8) + burn * burn * (v_state.y < 0. ? vec3(.12, .5, 1.6) : vec3(1.5, .42, .05)) + core * vec3(.9, .8, .6);  // cold magic when it is being made, fire when it goes
   }
   if (v_state.y >= 0. && v_state.y < 1.2) col = u_object > .5 ? col + exp(-v_state.y * 4.) * vec3(.3, .42, .8) : col * (1. + exp(-v_state.y * 7.) * .7);
   col = col / (1. + max(vec3(0.), col - .75) * .55);

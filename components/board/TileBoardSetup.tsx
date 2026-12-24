@@ -8,7 +8,7 @@ import { BOARD_SHAPES, BoardShape } from '../../services/tiles/layout';
 import LivingBoard from './LivingBoard';
 import { TileThumb } from './thumbs';
 
-const SHAPE_LABELS: Record<BoardShape, string> = { rectangle: 'Rectangle', hexagon: 'Hexagon', round: 'Round', ragged: 'Ragged edge' };
+const SHAPE_LABELS: Record<BoardShape, string> = { rectangle: 'Rectangle', hexagon: 'Hexagon', round: 'Circle', ragged: 'Ragged edge' };
 const THEME_TILES: Record<BoardThemeId, string> = {
   overworld: 'castle', greenwood: 'great-tree', islands: 'palms', temple: 'altar', caverns: 'crystals', dungeon: 'dungeon-library', swamp: 'witch-hut', frost: 'mountain', inferno: 'volcano',
 };
@@ -124,5 +124,5 @@ export const TileBoardPreview: React.FC<{ map: MapData }> = ({ map }) => {
     const scale = Math.min(size.w / imageWidth, size.h / imageHeight) * 0.95;
     return { scale, offsetX: (size.w - imageWidth * scale) / 2, offsetY: (size.h - imageHeight * scale) / 2 };
   }, [map.config, size]);
-  return <div ref={ref} className="relative w-full h-full min-h-[420px]"><LivingBoard mapData={map} view={view} turn={1} effect={null} /></div>;
+  return <div ref={ref} className="relative w-full" style={{ aspectRatio: `${map.config.imageWidth} / ${map.config.imageHeight}`, maxHeight: 'calc(100vh - 160px)' }}><LivingBoard mapData={map} view={view} turn={1} effect={null} /></div>;
 };

@@ -346,7 +346,9 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
               <h2 className="text-2xl font-bold text-white tracking-tight text-balance">
                 {t('Create a hex map')}</h2>
               <p className="text-sm text-slate-400 mt-1">
-                {t('1. Pick a map image (generate, AI or upload) · 2. Adjust the hex grid · 3. Build the map.')}</p>
+                {activeTab === 'tiles'
+                  ? t('Pick a theme for a board made of tiles, or use an image (generated, AI or your own) in the other tabs.')
+                  : t('1. Pick a map image (generate, AI or upload) · 2. Adjust the hex grid · 3. Build the map.')}</p>
             </div>
 
             <div>
@@ -373,7 +375,7 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {t('Tile board')}</button>
+                {t('Tiles')}</button>
               <button
                 type="button"
                 onClick={() => setActiveTab('procedural')}
