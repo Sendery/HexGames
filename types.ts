@@ -229,7 +229,109 @@ export interface Encounter {
   map: Omit<MapData, 'encounters'>;
 }
 
+// --- Tile boards and living boards --------------------------------------------------
+
+/** One tile on a hex. `rot` counts clockwise steps of 60 degrees. */
+export interface TilePlacement {
+  tile: string;
+  rot: number;
+  /** 0..1 (default 1): ghostly tiles let the table show through. */
+  opacity?: number;
+  /** Height above the table in hex radii (-1..1). Negative values sink the tile. */
+  lift?: number;
+}
+
+/** Board built from catalogue pieces (services/tiles/catalog.ts). `MapData.image` keeps a baked copy. */
+export interface TileBoard {
+  theme: string;
+  seed: number;
+  tiles: Record<string, TilePlacement>;
+}
+
+/** A free-standing object (chest, portal, statue...) on a hex. */
+export interface BoardObject {
+  id: string;
+  /** Catalogue id, see BOARD_OBJECTS. */
+  object: string;
+  hexId: string;
+  name?: string;
+  /** Multiplies the default size. */
+  scale?: number;
+  /** Degrees, clockwise. */
+  angle?: number;
+  opacity?: number;
+  /** When it is on the board (default: always). It appears and vanishes with magic when the turn changes. */
+  turnActivation?: TurnActivation;
+  hiddenFromPlayers?: boolean;
+}
+
+export type OverlayBlend = 'normal' | 'screen' | 'multiply' | 'overlay';
+
+/** Animated image (GIF, APNG or WebP) laid over a hex, a region or the whole board. */
+export interface BoardOverlay {
+  id: string;
+  name: string;
+  /** Built-in overlay id (services/tiles/stage.ts) or an image URL / data URL. */
+  source: string;
+  target: { kind: 'hex'; hexId: string } | { kind: 'region'; regionId: string } | { kind: 'board' };
+  /** Size in hex diameters (hex target) or multiplier (region and board). */
+  scale: number;
+  opacity: number;
+  blend: OverlayBlend;
+  /** Degrees, clockwise. */
+  angle?: number;
+  visible: boolean;
+  turnActivation?: TurnActivation;
+  hiddenFromPlayers?: boolean;
+}
+
+export type BoardLight = 'day' | 'dawn' | 'dusk' | 'night' | 'cavern' | 'infernal';
+export type BoardWeather =
+  | 'none' | 'rain' | 'storm' | 'snow' | 'fog' | 'embers' | 'fireflies' | 'leaves' | 'sandstorm';
+export type EntranceStyle = 'drop' | 'rise' | 'flip' | 'assemble' | 'spiral' | 'materialize' | 'none';
+export type EntranceOrder = 'center' | 'edges' | 'sweep' | 'random' | 'snake';
+
+/** How the board looks and moves. Works on tile boards and on image maps. */
+export interface BoardStage {
+  /** Living board: wind, waves, light and weather. Off = still picture. */
+  alive: boolean;
+  light: BoardLight;
+  weather: BoardWeather;
+  /** 0..1 */
+  weatherAmount: number;
+  /** 0..1 */
+  wind: number;
+  cloudShadows: boolean;
+  /** Visible joint between tiles, 0 (seamless) .. 1 (loose pieces). */
+  joints: number;
+  /** 0..1: slow sway of the point of view that gives depth on a projection. */
+  parallax: number;
+  entrance: { style: EntranceStyle; order: EntranceOrder; durationMs: number; tremor: number };
+  objects: BoardObject[];
+  overlays: BoardOverlay[];
+}
+
+export type BoardEffectKind =
+  | 'entrance' | 'exit' | 'quake' | 'shockwave' | 'ripple' | 'lightning' | 'meteor' | 'burst' | 'birds'
+  | 'pit' | 'pillar' | 'flip' | 'ghost' | 'dissolve';
+
+/** One-shot effect played by every screen showing the board (identified by nonce). */
+export interface BoardEffectCommand {
+  kind: BoardEffectKind;
+  /** Centre of the effect; the middle of the board when missing. */
+  hexId?: string;
+  /** Hexes around `hexId` that take part. */
+  radius?: number;
+  /** 0..1 */
+  strength?: number;
+  nonce: number;
+}
+
 export interface MapData {
+  /** Pieces of a tile board; missing on image maps. */
+  board?: TileBoard;
+  /** Light, weather, entrance, objects and overlays. */
+  stage?: BoardStage;
   encounters?: Encounter[];
   /** Stable identity shared by JSON exports and synchronized PyRats rulebooks. */
   adventureId?: string;
@@ -284,7 +386,7 @@ export type ProceduralTheme =
 // Shared workspace UI state (browser <-> server <-> MCP)
 // ===========================================================================
 
-export type SidebarTab = 'events' | 'regions';
+export type SidebarTab = 'events' | 'regions' | 'board';
 export type TimelineTab = 'matrix' | 'flow' | 'manage' | 'milestones' | 'alerts';
 export type StoryMode = 'player' | 'editor' | 'cast' | 'chapters';
 export type CompendiumTab = 'items' | 'rules';
@@ -372,6 +474,8 @@ export interface WorkspaceUIState {
   layers: LayerSettings;
   filters: EventFilters;
   viewportCommand: ViewportCommand | null;
+  /** Last one-shot board effect; screens play it when the nonce changes. */
+  boardEffect: BoardEffectCommand | null;
   eventEditor: EventEditorState | null;
   /** Interface language of the Game Master's browsers (players pick their own). */
   locale: string;
@@ -425,6 +529,7 @@ export interface PlayerTableState {
   /** Map without the image (served separately) and filtered for players. */
   map: Omit<MapData, 'image' | 'characters' | 'items' | 'itemTags' | 'chapters' | 'storySummary' | 'encounters'> | null;
   imageKey: string | null;
+  boardEffect: BoardEffectCommand | null;
   currentTurn: number;
   isPlaying: boolean;
   activePhase: string | null;
