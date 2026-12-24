@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { CharacterStats, CharacterVoiceName, GameItem, InventoryEntry, ReferenceCharacter } from '../types';
+import { CharacterCondition, CharacterStats, CharacterVoiceName, Equipment, GameItem, InventoryEntry, ReferenceCharacter } from '../types';
 import { DEFAULT_CHARACTER_STATS, normalizeStats, STAT_KEYS } from '../services/compendium';
+import { cleanEquipment, conditionOf, DEFAULT_CONDITION, normalizeCondition, sheetValues } from '../services/characterSheet';
+import { DieSelect, SheetFields, SheetSummary } from './CharacterSheet';
 import { ImageGalleryField } from './ImageField';
 import { Glyph, GlyphName, itemGlyph, Portrait } from './rpg';
 
@@ -29,6 +31,8 @@ interface CharacterManagerProps {
   onClose?: () => void;
   /** Compendium items, for the inventory. */
   items?: GameItem[];
+  /** Adds the crew and the items a new PyRats campaign starts with. */
+  onLoadPyratsCrew?: () => void;
 }
 
 const STAT_LABEL: Record<keyof CharacterStats, string> = {
@@ -58,10 +62,15 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
   variant = 'panel',
   onClose,
   items = [],
+  onLoadPyratsCrew,
 }) => {
   const [stats, setStats] = useState<CharacterStats | null>(null);
   const [gallery, setGallery] = useState<string[]>([]);
   const [inventory, setInventory] = useState<InventoryEntry[]>([]);
+  const [equipment, setEquipment] = useState<Equipment>({});
+  const [condition, setCondition] = useState<CharacterCondition>(DEFAULT_CONDITION);
+  const [player, setPlayer] = useState('');
+  const [opponent, setOpponent] = useState(false);
   const [itemToAdd, setItemToAdd] = useState('');
   const itemById = new Map(items.map((i) => [i.id, i]));
   const changeQty = (itemId: string, delta: number) =>
@@ -99,6 +108,10 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
     setStats(null);
     setGallery([]);
     setInventory([]);
+    setEquipment({});
+    setCondition(DEFAULT_CONDITION);
+    setPlayer('');
+    setOpponent(false);
     setErrorMsg(null);
     setIsFormOpen(true);
   };
@@ -118,6 +131,10 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
     setStats(ch.stats ? normalizeStats(ch.stats) : null);
     setGallery(ch.gallery || []);
     setInventory(ch.inventory || []);
+    setEquipment(ch.equipment ?? {});
+    setCondition(conditionOf(ch));
+    setPlayer(ch.player ?? '');
+    setOpponent(ch.opponent ?? false);
     setErrorMsg(null);
     setIsFormOpen(true);
   };
@@ -183,7 +200,9 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
       return;
     }
 
+    const carried = inventory.filter((e) => itemById.has(e.itemId));
     onSaveCharacter({
+      ...editing,
       id:
         editing?.id ||
         `char-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -196,7 +215,11 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
       defaultGifUrl: cleanUrl || undefined,
       stats: stats ? normalizeStats(stats) : undefined,
       gallery,
-      inventory: inventory.filter((e) => itemById.has(e.itemId)),
+      inventory: carried,
+      player: player.trim() || undefined,
+      opponent: opponent || undefined,
+      equipment: cleanEquipment({ equipment, inventory: carried }, items),
+      condition: stats ? normalizeCondition(condition) : editing?.condition,
     });
     setIsFormOpen(false);
     setEditing(null);
@@ -207,6 +230,11 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-slate-300">{t('Portrait, voice, sheet and inventory of everyone who speaks in your story.')}</p>
         <div className="flex items-center gap-1.5">
+          {!isFormOpen && onLoadPyratsCrew && (
+            <button type="button" onClick={onLoadPyratsCrew} className="btn btn-quiet shrink-0">
+              <PackageIcon /> {t('Load the PyRats crew')}
+            </button>
+          )}
           {!isFormOpen && (
             <button
               type="button"
@@ -266,6 +294,23 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
                 className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500"
               />
             </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 items-end">
+            <label className="block">
+              <span className="block text-xs text-slate-400 mb-1">{t('Played by')}</span>
+              <input
+                value={player}
+                maxLength={120}
+                onChange={(e) => setPlayer(e.target.value)}
+                placeholder={t('Player name')}
+                className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 placeholder-slate-500"
+              />
+            </label>
+            <label className="flex items-center gap-2 py-1.5 text-sm text-slate-200 cursor-pointer">
+              <input type="checkbox" checked={opponent} onChange={(e) => setOpponent(e.target.checked)} className="accent-sky-500" />
+              {t('Rival of the crew')}
+            </label>
           </div>
 
           <div>
@@ -415,7 +460,7 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
                     <span className="block text-xs text-slate-400 mb-0.5">{t(STAT_LABEL[key])}</span>
                     <input
                       type="number"
-                      min={0}
+                      min={key === 'level' ? 1 : 0}
                       value={stats[key]}
                       onChange={(e) => setStats({ ...stats, [key]: Number(e.target.value) })}
                       className="w-full px-2 py-1 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 tabular-nums"
@@ -424,14 +469,24 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
                 ))}
                 <label className="block">
                   <span className="block text-xs text-slate-400 mb-0.5">{t('Base die')}</span>
-                  <input
-                    value={stats.baseDie}
-                    onChange={(e) => setStats({ ...stats, baseDie: e.target.value })}
-                    placeholder="d20"
-                    className="w-full px-2 py-1 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 font-mono"
-                  />
+                  <DieSelect value={stats.baseDie} onChange={(baseDie) => setStats({ ...stats, baseDie })} />
                 </label>
               </div>
+            )}
+            {stats && (
+              <SheetFields
+                stats={stats}
+                items={items}
+                inventory={inventory}
+                equipment={equipment}
+                condition={condition}
+                onCondition={setCondition}
+                onWear={(slot, itemId) => {
+                  const { [slot]: _previous, ...rest } = equipment;
+                  setEquipment(itemId ? { ...rest, [slot]: itemId } : rest);
+                  if (itemId && !inventory.some((e) => e.itemId === itemId)) changeQty(itemId, 1);
+                }}
+              />
             )}
           </div>
 
@@ -533,8 +588,11 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
       ) : (
         <div className="grid gap-6 sm:grid-cols-2 2xl:grid-cols-3">
           {characters.map((ch) => {
+            const worn = new Set(Object.values(ch.equipment ?? {}));
+            const attributes = ch.stats && sheetValues({ ...ch, stats: ch.stats }, items).attributes;
             const carried = (ch.inventory ?? []).flatMap((e) => {
               const item = itemById.get(e.itemId);
+              if (worn.has(e.itemId) && e.quantity === 1) return [];
               return item ? [{ item, quantity: e.quantity }] : [];
             });
             return (
@@ -544,6 +602,11 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
                   <div className="min-w-0 flex-grow">
                     <h2 className="text-[1.7rem] leading-7">{ch.name}</h2>
                     <p className="font-bold text-slate-300">{ch.role || t('Character')}</p>
+                    {ch.opponent ? (
+                      <p className="text-sm font-bold text-rose-400">{t('Rival')}</p>
+                    ) : (
+                      ch.player && <p className="text-sm text-slate-300">{t('Played by {name}', { name: ch.player })}</p>
+                    )}
                     {ch.description && <p className="font-serif italic text-slate-200 leading-snug mt-1 line-clamp-3">{ch.description}</p>}
                     <p className="text-xs text-slate-400 mt-1">{t('Voice: {name}', { name: ch.voiceName || 'Kore' })}</p>
                   </div>
@@ -564,7 +627,7 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
                           className="order-1 grid place-items-center w-12 h-[3.3rem] font-display text-2xl leading-none text-[#fff3d8]"
                           style={{ clipPath: 'polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%)', background: 'linear-gradient(#6b4a2c, #38220f)' }}
                         >
-                          {ch.stats![key]}
+                          {attributes && key in attributes ? attributes[key as keyof typeof attributes] : ch.stats![key]}
                         </dd>
                         <dt className="order-2 text-xs leading-tight mt-1 text-slate-300">
                           <Glyph name={STAT_GLYPH[key]} className="w-4 h-4 mx-auto mb-0.5" />
@@ -578,6 +641,7 @@ export const CharacterManager: React.FC<CharacterManagerProps> = ({
                     {t('No character sheet yet. Add stats.')}
                   </button>
                 )}
+                {ch.stats && <SheetSummary character={{ ...ch, stats: ch.stats }} items={items} />}
                 {carried.length > 0 && (
                   <ul className="flex flex-wrap gap-2 mt-auto" aria-label={t('Inventory')}>
                     {carried.map(({ item, quantity }) => (

@@ -54,6 +54,7 @@ a lost MCP reply. Read the current game before deciding whether another action i
   - `services/uiState.ts`: `mergeUiState`, the single merge rule for UI state patches (browser, server and MCP).
   - `services/storyFlow.ts`: `buildStoryFlow` (threads = lanes, turns = columns, links = edges, merges and decisions) and `storyFlowToMermaid`, used by Timeline › Story flow and `get_story_flow`.
   - `services/compendium.ts`: Compendium items, item tags, rules, rule categories, starter rules merge (`mergeStarterRules`), character sheets (`normalizeStats`) and inventories (`changeInventory`, `setInventory`, `findCharactersWithItem`), `generateCompendiumMarkdown`. Every mutation is a pure `MapData → MapData` function used by the browser and the MCP tools.
+  - `services/characterSheet.ts` and `services/crew.ts`: the sheet shared with the PyRats app (slots, skills, sums) and the exchange format. **Change them only together with PyRats and `examples/crew-v1.json`**, see `docs/crew-format.md`.
   - `services/storyChapters.ts`: Story › Chapters tree (`buildChapterTree`, `createChapter`, `moveChapter`, `deleteChapter`), links written as `@[label](kind:id)` (`parseChapterContent`, `resolveMention`, `findBrokenMentions`) and `generateStoryMarkdown`. Chapter text is plain text and is never rendered as HTML.
   - `data/starterRules.ts`: the starter rule book, added only on request (`load_starter_rules`, **Load starter rules**).
   - `services/playerView.ts`: what players may see (`isEventVisibleToPlayers`, `filterMapForPlayers`, `buildPlayerTableState`), used by the player API, the player MCP, `get_player_view` and **Preview as player**.
@@ -157,6 +158,10 @@ a lost MCP reply. Read the current game before deciding whether another action i
 | Story › Edit | AI script, AI GIF, AI voice audio | `generate_ai_dialogue`, `generate_ai_gif`, `generate_ai_dialogue_audio` |
 | Story › Cast | List / add / edit / delete cast members (GIF, voice) | `list_characters`, `create_character`, `update_character`, `delete_character`, `hexmap://workspace/characters` |
 | Story › Cast | Character sheet (stats), gallery, inventory (give / take items) | `create_character` / `update_character` (`stats`, `gallery`, `inventory`), `change_inventory` |
+| Story › Cast | Player, rival, worn items, wounds, courage, coins, experience, training, states, notes | `create_character` / `update_character` (`player`, `opponent`, `condition`, `equipment`), `change_equipment`; `list_characters` returns the computed values |
+| Story › Cast | Load the PyRats crew | `load_pyrats_crew` (undoable) |
+| PyRats › Compartir personajes | Bring or send every character sheet (`/api/play/crew`) | `get_crew`, `change_crew` |
+| Compendium › Items | Slot, rarity, bonuses, weight, use, short sentence | `create_item` / `update_item` (`slot`, `rarity`, `bonuses`, `weight`, `use`, `kidText`) |
 | **Story › Chapters** | Open a chapter or the Story summary | `navigate` (`chapterId`, `null` = summary), `create_chapter` (`open`) |
 | Story › Chapters | Add chapter / scene / after; edit title, text, map event; delete | `create_chapter`, `update_chapter`, `delete_chapter` (undoable) |
 | Story › Chapters | Move up / down, indent / outdent | `move_chapter` (`direction`, `parentId`, `index`) |

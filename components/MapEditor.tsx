@@ -74,6 +74,7 @@ import {
   SlidersIcon,
   CloseIcon,
 } from './icons';
+import { starterCrew } from '../services/crew';
 import { t } from '../i18n';
 
 
@@ -976,6 +977,11 @@ const MapEditor: React.FC<MapEditorProps> = ({
     [setMapData]
   );
 
+  const handleLoadPyratsCrew = useCallback(() => {
+    setMapData((prev) => prev && starterCrew(prev));
+    notify(t('PyRats crew and items added'), { action: undoAction });
+  }, [setMapData, notify, undoAction]);
+
   const handleDeleteCharacter = useCallback(
     (characterId: string) => {
       const target = (mapData.characters || []).find((c) => c.id === characterId);
@@ -1155,6 +1161,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
     <CharacterManager
       variant="panel"
       characters={mapData.characters || []}
+      onLoadPyratsCrew={handleLoadPyratsCrew}
       items={mapData.items || []}
       onSaveCharacter={handleSaveCharacter}
       onDeleteCharacter={handleDeleteCharacter}

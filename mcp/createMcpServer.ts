@@ -79,6 +79,9 @@ import {
 import { generateStoryMarkdown } from '../services/storyChapters';
 import { registerEncounterTools } from './encounterTools';
 import { registerAdventureRuleTools } from './adventureRuleTools';
+import { registerCrewTools } from './crewTools';
+import { ConditionSchema } from '../server/crew';
+import { cleanEquipment, conditionOf, normalizeCondition, sheetValues } from '../services/characterSheet';
 import { registerCompendiumAndChapterTools } from './compendiumTools';
 import { registerProjectionTools } from './projectionTools';
 import { registerTablePlayTools } from './tablePlayTools';
@@ -1808,7 +1811,16 @@ export function createHexMapMcpServer(forward?: LiveMcpForward): McpServer {
           color: c.color,
           voiceName: c.voiceName ?? 'Kore',
           voiceStyle: c.voiceStyle,
+          player: c.player,
+          opponent: c.opponent ?? false,
           stats: c.stats,
+          ...(c.stats
+            ? {
+                equipment: cleanEquipment(c, mapData.items || []) ?? {},
+                condition: conditionOf(c),
+                values: sheetValues({ ...c, stats: c.stats }, mapData.items || []),
+              }
+            : {}),
           inventory: getInventoryDetails(mapData, c).map(({ item, quantity }) => ({ itemId: item.id, name: item.name, quantity })),
           galleryCount: c.gallery?.length ?? 0,
           hasDefaultGif: Boolean(c.defaultGifUrl),
@@ -1832,6 +1844,9 @@ export function createHexMapMcpServer(forward?: LiveMcpForward): McpServer {
         defaultGifUrl: OptionalMediaUrlSchema.optional(),
         voiceName: VoiceNameSchema.optional(),
         voiceStyle: z.string().max(200).optional(),
+        player: z.string().max(120).optional().describe('Person who plays this character'),
+        opponent: z.boolean().optional().describe('Rival played by the Game Master'),
+        condition: ConditionSchema.partial().optional().describe('Wounds, courage spent, xp, coins, training, states and notes; only the fields given change'),
         stats: CharacterStatsSchema.optional().describe('Character sheet stats (level, health, strength, dexterity, cunning, baseDie)'),
         gallery: z.array(MediaUrlSchema).max(24).optional().describe('Extra reference images'),
         inventory: z.array(InventoryEntrySchema).max(200).optional().describe('Items carried (Compendium item ids)'),
@@ -1848,6 +1863,9 @@ export function createHexMapMcpServer(forward?: LiveMcpForward): McpServer {
         voiceName: args.voiceName ?? 'Kore',
         voiceStyle: args.voiceStyle?.trim() || undefined,
         stats: args.stats ? normalizeStats(args.stats) : undefined,
+        player: args.player?.trim() || undefined,
+        opponent: args.opponent || undefined,
+        condition: args.condition ? normalizeCondition(args.condition) : undefined,
         gallery: args.gallery ?? [],
         inventory: [],
       };
@@ -1873,6 +1891,9 @@ export function createHexMapMcpServer(forward?: LiveMcpForward): McpServer {
         defaultGifUrl: OptionalMediaUrlSchema.optional(),
         voiceName: VoiceNameSchema.optional(),
         voiceStyle: z.string().max(200).optional(),
+        player: z.string().max(120).optional().describe('Person who plays this character'),
+        opponent: z.boolean().optional().describe('Rival played by the Game Master'),
+        condition: ConditionSchema.partial().optional().describe('Wounds, courage spent, xp, coins, training, states and notes; only the fields given change'),
         stats: CharacterStatsSchema.nullable().optional().describe('Replace the stats; null removes the character sheet'),
         gallery: z.array(MediaUrlSchema).max(24).optional().describe('Replace the gallery'),
         inventory: z
@@ -1911,6 +1932,9 @@ export function createHexMapMcpServer(forward?: LiveMcpForward): McpServer {
               : existing.voiceStyle,
           stats: args.stats === null ? undefined : args.stats ? normalizeStats(args.stats) : existing.stats,
           gallery: args.gallery ?? existing.gallery,
+          player: args.player !== undefined ? args.player.trim() || undefined : existing.player,
+          opponent: args.opponent ?? existing.opponent,
+          condition: args.condition ? normalizeCondition({ ...existing.condition, ...args.condition }) : existing.condition,
         };
         const nextChars = [...list];
         nextChars[idx] = nextChar;
@@ -2929,6 +2953,7 @@ export function createHexMapMcpServer(forward?: LiveMcpForward): McpServer {
   registerCompendiumAndChapterTools(server, okJson, forward);
   registerEncounterTools(server, forward);
   registerAdventureRuleTools(server, forward);
+  registerCrewTools(server, forward);
   registerProjectionTools(server, forward);
   registerTablePlayTools(server, forward);
   registerAudioTools(server, forward);

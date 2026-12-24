@@ -1,6 +1,7 @@
 import { PYRATS_CATEGORIES, PYRATS_RULES } from '../data/pyratsRules';
 import React, { useMemo, useState } from 'react';
 import { CompendiumFilters, CompendiumTab, GameItem, GameRule, MapData } from '../types';
+import { ItemSheetFields, itemSheet } from './CharacterSheet';
 import { t } from '../i18n';
 import {
   addItemTag,
@@ -539,6 +540,7 @@ const ItemEditor: React.FC<{
   const ruleMatches = ruleQuery.trim()
     ? rules.filter((r) => !ruleIds.includes(r.id) && r.name.toLowerCase().includes(ruleQuery.trim().toLowerCase())).slice(0, 6)
     : [];
+  const [sheet, setSheet] = useState(() => itemSheet(item));
   const num = (v: string) => (v.trim() === '' ? undefined : Number(v));
 
   return (
@@ -547,7 +549,7 @@ const ItemEditor: React.FC<{
         onSubmit={(e) => {
           e.preventDefault();
           if (!name.trim()) return onError(t('The name is required.'));
-          onSave({ name, description, image, price: num(price), minLevel: num(minLevel), tags, ruleIds });
+          onSave({ name, description, image, price: num(price), minLevel: num(minLevel), tags, ruleIds, ...sheet });
         }}
         className="space-y-4"
       >
@@ -574,6 +576,8 @@ const ItemEditor: React.FC<{
           <span className={labelClass}>{t('Description')}</span>
           <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={4000} className={inputClass} />
         </label>
+
+        <ItemSheetFields value={sheet} onChange={setSheet} />
 
         <div>
           <span className={labelClass}>{t('Tags')}</span>
