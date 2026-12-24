@@ -96,8 +96,13 @@ class Field:
 
     def n(self, freq, seed, octaves=4):
         """Noise that matches across borders."""
-        return self.mix(fbm(self.x * freq + 11, self.y * freq + 5, seed * 13 + self.seed * 101 + 1, octaves),
-                        lambda i: fbm(np.abs(self.s[i]) * freq + 3, np.abs(self.d[i]) * freq + 9, seed * 13 + 5, octaves), self.w3 if freq < 3 else self.w2)
+        w = self.w3 if freq < 3 else self.w2
+        v = self.mix(fbm(self.x * freq + 11, self.y * freq + 5, seed * 13 + self.seed * 101 + 1, octaves),
+                     lambda i: fbm(np.abs(self.s[i]) * freq + 3, np.abs(self.d[i]) * freq + 9, seed * 13 + 5, octaves), w)
+        # averaging two noises flattens them, which would leave a pale band along every border
+        wi = 1 / .6 ** 2 * 3 if w is self.w3 else 1 / .13 ** 2
+        flat = np.sqrt(wi ** 2 + (w ** 2).sum(0)) / (wi + w.sum(0))
+        return np.clip(.5 + (v - .5) / np.maximum(flat, .6), 0, 1)
 
     def child_distance(self, child, amp=.17, freq=2.3):
         """Signed distance to the border of the child terrain, clipped to +-0.5 (positive inside it)."""
@@ -325,17 +330,17 @@ def t_rock(f, sd):
     # a solid massif: pale broken cliff along the edge, dark crags further in
     tint, joint, _ = voronoi(f, 11, f.seed + 11, .3)
     n, m, big = f.n(6, 26, 4), f.n(16, 28, 3), f.n(1.9, 27, 3)
-    split = f.mix(smooth(.42, .62, f.n(3.1, 30, 3)), lambda i: 0 * n, f.w2)      # only some of the joints are open cracks
     fold = 1 - np.abs(2 * f.n(2.7, 29, 4) - 1)
-    crag = smooth(.72, .98, fold)
+    crag = smooth(.72, .98, fold) * .55
+    crack = smooth(.022, .0, joint + (m - .5) * .02) * smooth(.35, .6, big) * .6
     cliff = smooth(.0, .09, sd + (m - .5) * .02)
     deep = smooth(.045, .17, sd)
     step = np.floor((sd + (n - .5) * .05) / .034) % 2
-    h = .2 + .3 * cliff + (tint - .5) * .13 * smooth(0, .09, joint) + crag * .17 + (big - .5) * .16 + (n - .5) * .09 - smooth(.018, 0, joint) * .06 * split
-    rockc = ramp(.2 + tint * .22 + n * .45 + (m - .5) * .5 + crag * .3, [(0, "#1d1a1f"), (.35, "#3a3432"), (.65, "#63564d"), (1, "#8d7c6b")])
+    h = .2 + .3 * cliff + (tint - .5) * .13 * smooth(0, .09, joint) + crag * .17 + (big - .5) * .1 + (n - .5) * .07 + (m - .5) * .03 - crack * .05
+    rockc = ramp(.3 + tint * .14 + n * .22 + (m - .5) * .75 + crag * .3, [(0, "#1d1a1f"), (.35, "#3a3432"), (.65, "#63564d"), (1, "#8d7c6b")])
     lip = ramp(.5 * n + .5 * m + .18 * step, [(0, "#5d4d42"), (.5, "#94806a"), (1, "#cdb899")])
     c = lerp(rockc * (1.05 - .62 * deep)[..., None], lip, smooth(.1, .03, sd + (n - .5) * .06) * .85)
-    return surf(h, c * (.62 + .38 * np.maximum(smooth(0, .02, joint + (m - .5) * .014), 1 - split))[..., None])
+    return surf(h, c * (1 - .55 * crack)[..., None])
 
 
 def t_lava(f, sd):
