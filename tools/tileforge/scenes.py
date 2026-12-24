@@ -105,7 +105,7 @@ def dress_grass(S, sparse=False):
     for p in S.spots((2 if v != 3 else 5) * k, .05, "grass", .1, .08):
         S.put(rock(S.rng.uniform(.02, .045), STONE, S.rng, 1), *p)
     for p in S.spots({1: 1, 2: 1, 3: 2, 4: 4}.get(v, 1) * (k if pure else 1), .06, "grass", .16, .1):
-        S.put(flowers(S.rng.integers(5, 12), .05, S.rng), *p)
+        S.put(flowers(S.rng.integers(4, 11), .06, S.rng), *p)
     if pure and v == 2:
         for p in S.spots(1, .19, "grass", .24):
             S.put(tree(.19, S.rng, OAK2), *p)
@@ -144,7 +144,7 @@ def forest_trees(S, colors=OAK, clear=None):
 def dress_sand(S):
     for p in S.spots(5, .03, "sand", .08, .05):
         S.put(rock(S.rng.uniform(.012, .03), rgb("#c9b89a"), S.rng, 1), *p)
-    for p in S.spots(3 if S.o["child"] != "water" else 2, .06, "sand", .12, .1):
+    for p in S.spots({1: 1, 2: 1, 3: 4}.get(S.variant, 1) if S.o["child"] is None and S.o["parent"] == "sand" else 1, .06, "sand", .12, .1):
         q = S.rng.normal(size=(46, 2)) * .028 + p
         S.parts.append(blades(q, S.z(*p), .085, [rgb("#a3a352"), rgb("#c5b765")], S.rng, lean=.9))
     for p in S.spots(2, .03, "sand", .1, .06):
@@ -157,8 +157,8 @@ def dress_sand(S):
 
 def dress_water(S):
     if S.o["child"] is None and S.variant == 2:
-        for p in S.spots(3, .07, "water", .2):
-            S.put(rock(S.rng.uniform(.04, .08), rgb("#5d6468"), S.rng, 2), *p, dz=-.01)
+        for p in S.spots(1, .07, "water", .3):
+            S.put(rock(S.rng.uniform(.05, .1), rgb("#5d6468"), S.rng, 2), *p, dz=-.01)
 
 
 def dress_temple(S):
@@ -229,7 +229,7 @@ def dress_snow(S):
         r = rock(S.rng.uniform(.025, .055), rgb("#7f8894"), S.rng, 2)
         r.c = np.where(r.v[:, 2:3] > .012, rgb("#f4f8fc"), r.c)
         S.put(r, *p)
-    for p in S.spots((4 if S.variant == 2 else 1) if pure else 1, .12, "snow", .15, .1):
+    for p in S.spots(({2: 4, 3: 1}.get(S.variant, 0)) if pure else int(S.rng.random() < .5), .12, "snow", .15, .1):
         S.put(pine(S.rng.uniform(.12, .17), S.rng, snow=True), *p)
 
 
@@ -253,8 +253,8 @@ def dress_cave(S):
 
 
 def dress_rock(S):
-    for p in S.spots(16, .07, "rock", .05, .06):
-        S.put(rock(S.rng.uniform(.05, .13), rgb("#5b504b"), S.rng, 2, .8, .34), *p, dz=-.02)
+    for p in S.spots(5, .07, "rock", .05, .06):
+        S.put(rock(S.rng.uniform(.03, .08), rgb("#6b5d55"), S.rng, 2, .8, .34), *p, dz=-.02)
     if S.o["child"] == "rock":
         for _ in range(500):      # rubble at the foot of the wall
             p = S.rng.uniform(-.9, .9, 2)

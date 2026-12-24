@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import App from './App';
 import PlayerApp from './components/PlayerApp';
+import BoardScreen from './components/board/BoardScreen';
 import { JoinScreen } from './components/session';
 import { loadStoredLocale, setLocale, storeLocale, useLocale } from './i18n';
 import {
@@ -17,6 +18,7 @@ type Seat = { kind: 'loading' } | { kind: 'gm' } | { kind: 'player'; credentials
 
 /**
  * Decides who is using this browser:
+ * - `?screen=board` → only the board, full screen, for a projector (same rights as the Game Master app).
  * - `?room=CODE` (or a saved player seat in this tab) → player view.
  * - The machine running the server, or a valid Game Master key → Game Master app.
  * - Otherwise → join screen (room code, or Game Master key).
@@ -100,6 +102,7 @@ const Root: React.FC = () => {
       />
     );
   }
+  if (new URLSearchParams(window.location.search).get('screen') === 'board') return <BoardScreen key={locale} />;
   return <App key={locale} onDeviceLocaleChange={changeDeviceLocale} />;
 };
 

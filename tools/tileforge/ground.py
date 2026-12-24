@@ -75,6 +75,10 @@ class Field:
         reach = .13
         self.w2 = np.array([np.maximum(1 / (np.hypot(np.maximum(-d - pure_edge, 0), np.maximum(np.abs(s) - .5, 0)) + 1e-3) ** 2
                                        - 1 / reach ** 2, 0) for s, d in zip(self.s, self.d)])
+        # broad swells need room to reach the border value, or every tile gets a rim
+        reach = .6
+        self.w3 = np.array([np.maximum(1 / (np.hypot(np.maximum(-d - pure_edge, 0), np.maximum(np.abs(s) - .5, 0)) + 1e-3) ** 2
+                                       - 1 / reach ** 2, 0) for s, d in zip(self.s, self.d)])
         self.wi = np.full_like(x, 1 / .3 ** 2)
         self.wsum = self.w.sum(0) + self.wi
         self.inner = self.wi / self.wsum          # 0 on borders, 1 in the middle
@@ -83,7 +87,7 @@ class Field:
     def mix(self, interior, on_edge, w=None):
         """Blend an interior value with the value each edge dictates."""
         w = self.w if w is None else w
-        wi = 1 / .3 ** 2 if w is self.w else 1 / .13 ** 2
+        wi = 1 / .3 ** 2 if w is self.w else 1 / .6 ** 2 * 3 if w is self.w3 else 1 / .13 ** 2
         v, t = interior * wi, wi
         for i in range(6):
             v = v + w[i] * on_edge(i)
@@ -93,7 +97,7 @@ class Field:
     def n(self, freq, seed, octaves=4):
         """Noise that matches across borders."""
         return self.mix(fbm(self.x * freq + 11, self.y * freq + 5, seed * 13 + self.seed * 101 + 1, octaves),
-                        lambda i: fbm(np.abs(self.s[i]) * freq + 3, np.abs(self.d[i]) * freq + 9, seed * 13 + 5, octaves), self.w2)
+                        lambda i: fbm(np.abs(self.s[i]) * freq + 3, np.abs(self.d[i]) * freq + 9, seed * 13 + 5, octaves), self.w3 if freq < 3 else self.w2)
 
     def child_distance(self, child, amp=.17, freq=2.3):
         """Signed distance to the border of the child terrain, clipped to +-0.5 (positive inside it)."""
@@ -265,7 +269,8 @@ def t_swamp(f, sd):
 
 def t_snow(f, sd):
     n, big = f.n(7, 10), f.n(1.5, 11, 3)
-    return surf(.06 + (big - .5) * .12 + (n - .5) * .012, ramp(.75 * big + .3 * n, [(0, "#a9c1da"), (.4, "#d6e3f0"), (.7, "#f1f6fb"), (1, "#ffffff")]))
+    drift = f.mix(np.sin(f.x * 9 + f.y * 21 + big * 11) * .5 + .5, lambda i: .5) * smooth(.4, .7, big)
+    return surf(.06 + (big - .5) * .16 + (n - .5) * .014 + drift * .012, ramp(.75 * big + .3 * n, [(0, "#8fadcc"), (.35, "#bdd0e4"), (.65, "#dde7f1"), (1, "#f4f7fb")]))
 
 
 def t_ice(f, sd):
@@ -300,18 +305,26 @@ def t_abyss(f, sd):
 
 
 def t_cave(f, sd):
-    n, big, m = f.n(8, 22), f.n(2, 23, 3), f.n(18, 24, 2)
-    crack = smooth(.012, .002, np.abs(f.n(1.9, 25, 2) - .5)) * smooth(.45, .6, f.n(2.2, 37, 2))
-    c = ramp(.5 * n + .45 * big + (m - .5) * .25, [(0, "#4b403a"), (.4, "#75665b"), (.7, "#98877a"), (1, "#baa998")])
-    return surf(.02 + (big - .5) * .08 + (n - .5) * .045 - crack * .03, c * (1 - crack * .55)[..., None])
+    n, big, m = f.n(8, 22), f.n(1.5, 23, 3), f.n(18, 24, 2)
+    zone, damp = f.n(1.1, 25, 2), smooth(.52, .72, f.n(1.7, 37, 3))
+    warm = ramp(.5 * n + .4 * big + (m - .5) * .3, [(0, "#54423a"), (.4, "#7d6757"), (.7, "#a28c74"), (1, "#c6b192")])
+    cold = ramp(.5 * n + .4 * big + (m - .5) * .3, [(0, "#3a3f49"), (.4, "#5b6470"), (.7, "#808a92"), (1, "#aab2b4")])
+    c = lerp(warm, cold, .12 + .42 * smooth(.3, .7, zone))
+    # moss and damp ground gather in the hollows
+    c = lerp(c, ramp(n, [(0, "#2f3b2a"), (.5, "#50623a"), (1, "#7f9152")]), damp * smooth(.35, .65, m) * .6)
+    ledge = np.abs((big * 5) % 1 - .5)
+    return surf(.02 + (big - .5) * .12 + (n - .5) * .05 + smooth(.12, .0, ledge) * .012, c * (1 - smooth(.07, .0, ledge) * .22)[..., None])
 
 
 def t_rock(f, sd):
-    n, big, m = f.n(5, 26, 5), f.n(1.9, 27, 3), f.n(14, 28, 3)
-    ridge = 1 - np.abs(2 * f.n(3.1, 29, 4) - 1)
-    h = .4 + (big - .5) * .22 + (ridge - .6) * .22 + (n - .5) * .1
-    c = ramp(.55 * ridge + .3 * n + (m - .5) * .3 - .05, [(0, "#191519"), (.45, "#352d2f"), (.75, "#5a4d4a"), (1, "#8a786c")])
-    return surf(h, c)
+    # big broken blocks that carry on across the borders
+    tint, joint, _ = voronoi(f, 22, f.seed + 11, .2)
+    n, m = f.n(5, 26, 4), f.n(15, 28, 3)
+    big = f.n(1.9, 27, 3)
+    slope = smooth(0, .06, joint)
+    h = .36 + tint * .26 * slope + (big - .5) * .16 + (n - .5) * .1 - (1 - smooth(0, .016, joint)) * .07
+    c = ramp(.12 + tint * .42 + n * .3 + (m - .5) * .35, [(0, "#1d191d"), (.4, "#3d3537"), (.72, "#655751"), (1, "#93806f")])
+    return surf(h, c * (.55 + .45 * smooth(.0, .022, joint + (m - .5) * .012))[..., None])
 
 
 def t_lava(f, sd):

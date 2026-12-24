@@ -318,6 +318,12 @@ const THEME_FIELDS: Record<BoardThemeId, (d: Draft, seed: number) => void> = {
       joined.push(...rest.splice(best[0], 1));
     }
     if (rooms.length > 3) dig(rooms[1], rooms[rooms.length - 1]);
+    // no lonely blocks of wall in the middle of a room
+    const lone = d.corners.map((t, c) => t === 'wall' && topo.cornerHexes[c].length === 3 && topo.cornerHexes[c].every((h) => {
+      const i = topo.corners[h].indexOf(c);
+      return [1, 5].every((k) => d.corners[topo.corners[h][(i + k) % 6]] !== 'wall');
+    }));
+    lone.forEach((x, c) => { if (x) d.corners[c] = 'dungeon'; });
     d.settle();
     // doors: a corridor hex that keeps floor on two opposite edges and wall on the corners between them
     let doors = 0;
@@ -328,6 +334,12 @@ const THEME_FIELDS: Record<BoardThemeId, (d: Draft, seed: number) => void> = {
         const sides = [(e + 2) % 6, (e + 5) % 6].map((i) => topo.corners[h][i]);
         if (![a, b].every((n) => d.walkable(n))) continue;
         const before = [...d.corners];
+        // doors hang from the walls of a corridor, not in the middle of a room
+        const outward = (c: number) => topo.cornerHexes[c].filter((x) => x !== h).flatMap((x) => {
+          const i = topo.corners[x].indexOf(c);
+          return [1, 5].map((k) => topo.corners[x][(i + k) % 6]);
+        }).filter((x) => !topo.corners[h].includes(x));
+        if (!sides.every((c) => outward(c).some((x) => before[x] === 'wall'))) continue;
         sides.forEach((c) => { d.corners[c] = 'wall'; });
         const open = [e, (e + 1) % 6, e + 3, (e + 4) % 6].every((i) => d.corners[topo.corners[h][i]] === 'dungeon');
         const near = topo.neighbours[h].some((n) => n >= 0 && d.fixed.has(n));

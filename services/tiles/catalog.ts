@@ -164,13 +164,16 @@ const make = (
 };
 
 const PURE_VARIANTS: Record<TerrainId, number> = {
-  grass: 4, forest: 3, sand: 2, water: 2, temple: 3, abyss: 1, swamp: 2, snow: 2, ice: 2, cave: 3, rock: 2, lava: 2, dungeon: 3, wall: 1,
+  grass: 4, forest: 3, sand: 3, water: 2, temple: 3, abyss: 1, swamp: 2, snow: 3, ice: 2, cave: 3, rock: 2, lava: 2, dungeon: 3, wall: 1,
 };
+
+/** Variants that catch the eye appear less often. */
+const RARE: Record<string, number> = { 'water-2': 0.12, 'sand-2': 0.3, 'sand-3': 0.5, 'snow-2': 0.35, 'grass-4': 0.5 };
 
 const pureTiles = TERRAIN_IDS.flatMap((id) =>
   Array.from({ length: PURE_VARIANTS[id] }, (_, v) =>
     make(v ? `${id}-${v + 1}` : id, TERRAINS[id].label, TERRAINS[id].family, six(id), {
-      weight: v ? 0.8 : 1,
+      weight: v ? RARE[`${id}-${v + 1}`] ?? 0.8 : 1,
       description: `Plain ${TERRAINS[id].label.toLowerCase()} on every side.`,
     })
   )

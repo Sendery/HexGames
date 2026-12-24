@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { AnnotationCategory, View } from '../types';
+import { AnnotationCategory, BoardEffectKind, View } from '../types';
+import { BOARD_EFFECTS } from '../services/tiles/stage';
 
 /**
  * Zod schemas for the shared workspace UI state. Used to validate browser sync
@@ -9,7 +10,7 @@ import { AnnotationCategory, View } from '../types';
 
 export const ViewSchema = z.enum([View.Setup, View.Editor, View.Timeline, View.Story, View.Compendium, View.Table, View.Export]);
 export const CanvasToolSchema = z.enum(['inspect', 'pan', 'measure']);
-export const SidebarTabSchema = z.enum(['events', 'regions']);
+export const SidebarTabSchema = z.enum(['events', 'regions', 'board']);
 export const TimelineTabSchema = z.enum(['matrix', 'flow', 'manage', 'milestones', 'alerts']);
 export const StoryModeSchema = z.enum(['player', 'editor', 'cast', 'chapters']);
 export const CompendiumTabSchema = z.enum(['items', 'rules']);
@@ -60,6 +61,14 @@ export const ViewportCommandSchema = z.object({
   nonce: z.number(),
 });
 
+export const BoardEffectSchema = z.object({
+  kind: z.enum(BOARD_EFFECTS.map((e) => e.id) as [BoardEffectKind, ...BoardEffectKind[]]),
+  hexId: z.string().max(24).optional(),
+  radius: z.number().min(0).max(12).optional(),
+  strength: z.number().min(0).max(1).optional(),
+  nonce: z.number(),
+});
+
 export const EventEditorStateSchema = z.object({
   hexId: z.string(),
   eventId: z.string().nullable(),
@@ -90,6 +99,7 @@ export const WorkspaceUIStatePatchSchema = z.object({
   layers: LayerSettingsPatchSchema.optional(),
   filters: EventFiltersPatchSchema.optional(),
   viewportCommand: ViewportCommandSchema.nullable().optional(),
+  boardEffect: BoardEffectSchema.nullable().optional(),
   eventEditor: EventEditorStateSchema.nullable().optional(),
   locale: z.string().max(10).optional(),
 });

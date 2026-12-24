@@ -56,7 +56,7 @@ const AGENT_ACTIVE_WINDOW_MS = 2 * 60 * 1000;
 /** Cheap fingerprint of the editable map content (ignores the large image string). */
 const mapSignature = (m: MapData | null) =>
   m
-    ? JSON.stringify([m.adventureId, m.name, m.annotations, m.regions, m.characters, m.timeline, m.config, m.items, m.itemTags, m.rules, m.ruleCategories, m.chapters, m.storySummary, m.encounters?.map(e=>[e.id,e.name,e.anchorHexId,e.unlockTurn,e.map.annotations,e.map.hexes.length]), m.hexes.length, m.image.length])
+    ? JSON.stringify([m.adventureId, m.name, m.annotations, m.regions, m.characters, m.timeline, m.config, m.items, m.itemTags, m.rules, m.ruleCategories, m.chapters, m.storySummary, m.encounters?.map(e=>[e.id,e.name,e.anchorHexId,e.unlockTurn,e.map.annotations,e.map.hexes.length]), m.hexes.length, m.image.length, m.board, m.stage])
     : 'none';
 
 const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onDeviceLocaleChange }) => {
@@ -144,6 +144,9 @@ const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onD
         if (snap.source === 'ui' && !isInitial) return;
         // On initial connect to a fresh empty server, leave Setup clean (autosave banner remains available)
         if (isInitial && snap.source === 'system' && !snap.mapData) return;
+
+        // The server redrew the picture of a tile board while something newer waits to be sent from here
+        if (snap.source === 'system' && snap.mapData?.board && pendingSyncRef.current) return;
 
         const mapChanged = mapSignature(snap.mapData) !== mapSignature(mapDataRef.current);
         if (
@@ -421,6 +424,11 @@ const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onD
     });
   };
 
+  const handleBoardCreate = useCallback((map: MapData) => {
+    setMapData(hydrateMapData(map));
+    setUiState((prev) => ({ ...resetSessionUiState(prev, View.Editor), sidebarTab: 'board' }));
+  }, []);
+
   const handleDiscardDraft = () => {
     try {
       localStorage.removeItem(AUTOSAVE_STORAGE_KEY);
@@ -468,6 +476,7 @@ const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onD
   const setupScreen = (
     <ImageSetup
       onMapCreate={handleMapCreation}
+      onBoardCreate={handleBoardCreate}
       onRehydrate={handleRehydrate}
       savedDraft={savedDraft}
       onDiscardDraft={handleDiscardDraft}

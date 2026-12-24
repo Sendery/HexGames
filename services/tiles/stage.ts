@@ -1,9 +1,9 @@
 import type {
   Annotation, BoardEffectKind, BoardLight, BoardObject, BoardOverlay, BoardStage, BoardWeather, EntranceOrder, EntranceStyle, MapData, OverlayBlend,
-  TurnActivation,
+  TilePlacement, TurnActivation,
 } from '../../types';
 import { isAnnotationActiveOnTurn, isSafeMediaUrl } from '../hexCore';
-import { OBJECT_BY_ID } from './catalog';
+import { OBJECT_BY_ID, TILE_BY_ID } from './catalog';
 
 /** Everything about the living board that is not a tile. DOM-free: UI, MCP and the player filter share it. */
 
@@ -96,7 +96,7 @@ export const overlayUrl = (o: Pick<BoardOverlay, 'source'>): string | null =>
   OVERLAY_BY_ID.get(o.source)?.file ?? (isSafeMediaUrl(o.source) ? o.source : null);
 
 export const DEFAULT_STAGE: BoardStage = {
-  alive: true, light: 'day', weather: 'none', weatherAmount: 0.6, wind: 0.5, cloudShadows: true, joints: 0.35, parallax: 0.35,
+  alive: true, light: 'day', weather: 'none', weatherAmount: 0.6, wind: 0.5, cloudShadows: true, joints: 0.2, parallax: 0.35,
   entrance: { style: 'drop', order: 'center', durationMs: 4200, tremor: 0.6 },
   objects: [], overlays: [],
 };
@@ -141,6 +141,20 @@ export function normalizeStage(raw: Partial<BoardStage> | undefined, isTileBoard
         angle: within(o.angle, -360, 360, 0), blend: oneOf(OVERLAY_BLENDS, o.blend, 'normal'), visible: o.visible !== false,
       })),
   };
+}
+
+/** Drop anything invalid from an imported board (imported JSON is not trusted). */
+export function normalizeBoard(raw: MapData['board'], hexes: MapData['hexes']): MapData['board'] {
+  if (!raw || typeof raw !== 'object' || !raw.tiles || typeof raw.tiles !== 'object') return undefined;
+  const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined);
+  const tiles: Record<string, TilePlacement> = {};
+  for (const { id } of hexes) {
+    const p = raw.tiles[id];
+    if (!p || !TILE_BY_ID.has(p.tile)) continue;
+    const opacity = num(p.opacity, 0, 1), lift = num(p.lift, -1, 1);
+    tiles[id] = { tile: p.tile, rot: ((Math.round(num(p.rot, -600, 600) ?? 0) % 6) + 6) % 6, ...(opacity === undefined ? {} : { opacity }), ...(lift ? { lift } : {}) };
+  }
+  return { theme: String(raw.theme ?? 'custom').slice(0, 40), seed: num(raw.seed, 0, 2 ** 31) ?? 1, tiles };
 }
 
 export const stageOf = (map: Pick<MapData, 'stage' | 'board'>): BoardStage =>

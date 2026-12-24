@@ -357,6 +357,8 @@ export interface MapData {
 }
 
 export interface RenderOptions {
+  /** The map picture is already drawn underneath (live boards). */
+  pictureBelow?: boolean;
   visibleCategories: Record<AnnotationCategory, boolean>;
   visibleStatuses?: Record<EventStatus, boolean>;
   currentTurn: number | null; // null = show all turns

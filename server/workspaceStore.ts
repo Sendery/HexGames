@@ -204,6 +204,16 @@ export class WorkspaceStore {
     return this.getSnapshot();
   }
 
+  /** Replace only the picture of the current map (redrawn tile board). Not an edit: no undo step. */
+  amendImage(image: string): WorkspaceSnapshot {
+    const current = this.requireMap();
+    if (current.image !== image) {
+      this.mapData = { ...current, image };
+      this.bump('system');
+    }
+    return this.getSnapshot();
+  }
+
   /** Undo the last map change (from the browser or an agent). */
   undo(source: WorkspaceSource = 'mcp'): WorkspaceSnapshot {
     if (this.undoStack.length === 0) throw new Error('Nothing to undo.');

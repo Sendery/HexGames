@@ -25,6 +25,7 @@ import {
   MAP_ASPECT_OPTIONS,
 } from '../constants';
 import { t } from '../i18n';
+import { TileBoardPreview, TileBoardSetup } from './board/TileBoardSetup';
 
 
 export interface SetupConfigPayload {
@@ -36,12 +37,13 @@ export interface SetupConfigPayload {
 
 interface ImageSetupProps {
   onMapCreate: (payload: SetupConfigPayload) => void;
+  onBoardCreate: (map: MapData) => void;
   onRehydrate: (data: MapData) => void;
   savedDraft: MapData | null;
   onDiscardDraft: () => void;
 }
 
-type SourceTab = 'procedural' | 'ai' | 'files';
+type SourceTab = 'tiles' | 'procedural' | 'ai' | 'files';
 
 const AI_PROMPT_PRESETS = [
   {
@@ -76,11 +78,13 @@ const GRID_COLOR_SWATCHES = ['#ffffff', '#0f172a', '#38bdf8', '#f59e0b'];
 
 const ImageSetup: React.FC<ImageSetupProps> = ({
   onMapCreate,
+  onBoardCreate,
   onRehydrate,
   savedDraft,
   onDiscardDraft,
 }) => {
-  const [activeTab, setActiveTab] = useState<SourceTab>('procedural');
+  const [activeTab, setActiveTab] = useState<SourceTab>('tiles');
+  const [boardMap, setBoardMap] = useState<MapData | null>(null);
   const [mapName, setMapName] = useState<string>('Untitled Realm');
   const [imageSrc, setImageSrc] = useState<string>(DEFAULT_MAP_IMAGE_URL);
   const [imageDimensions, setImageDimensions] = useState<{ width: number; height: number }>({
@@ -262,6 +266,11 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
   };
 
   const handleCreateMap = () => {
+    if (activeTab === 'tiles') {
+      const name = mapName.trim();
+      if (boardMap) onBoardCreate({ ...boardMap, name: name && name !== 'Untitled Realm' ? name : t(boardMap.name ?? '') });
+      return;
+    }
     const image = imageRef.current;
     if (!imageSrc) return;
 
@@ -354,7 +363,17 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
             </div>
 
             {/* Source Tabs */}
-            <div className="grid grid-cols-3 gap-1 p-1 bg-slate-950/80 border border-slate-800 rounded-lg">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-slate-950/80 border border-slate-800 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setActiveTab('tiles')}
+                className={`py-2 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  activeTab === 'tiles'
+                    ? 'bg-slate-800 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {t('Tile board')}</button>
               <button
                 type="button"
                 onClick={() => setActiveTab('procedural')}
@@ -386,6 +405,8 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
               >
                 {t('Upload / Load')}</button>
             </div>
+
+            {activeTab === 'tiles' && <TileBoardSetup onChange={setBoardMap} />}
 
             {activeTab === 'procedural' && (
               <div className="space-y-4">
@@ -608,8 +629,8 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
               </div>
             )}
 
-            {/* Grid Settings */}
-            <div className="pt-4 border-t border-slate-800 space-y-4">
+            {/* Grid Settings (a tile board brings its own grid) */}
+            {activeTab !== 'tiles' && <div className="pt-4 border-t border-slate-800 space-y-4">
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs font-medium">
                   <label htmlFor="hex-size-slider" className="text-slate-300">
@@ -692,11 +713,12 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
                   </div>
                 </div>
               </div>
-            </div>
+            </div>}
           </div>
 
           <button
             type="button"
+            disabled={activeTab === 'tiles' && !boardMap}
             onClick={handleCreateMap}
             className="w-full py-3.5 px-6 text-base font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
@@ -708,21 +730,25 @@ const ImageSetup: React.FC<ImageSetupProps> = ({
           <div className="flex items-center justify-between gap-4">
             <h3 className="text-base font-semibold text-white">{t('Live Grid Preview')}</h3>
             <span className="text-xs text-slate-400 font-mono tabular-nums">
-              {imageDimensions.width > 0
+              {activeTab === 'tiles'
+                ? boardMap && t('{count} tiles', { count: boardMap.hexes.length })
+                : imageDimensions.width > 0
                 ? `${imageDimensions.width} × ${imageDimensions.height} px · ${estimatedHexCount} hexes`
                 : t('Loading artwork...')}
             </span>
           </div>
 
+          {activeTab === 'tiles' && boardMap && <div className="flex-grow overflow-hidden rounded-lg"><TileBoardPreview map={boardMap} /></div>}
           <div
             ref={previewWrapperRef}
-            className="flex-grow flex items-center justify-center bg-slate-950/70 border border-slate-800/80 rounded-lg p-3 overflow-hidden min-h-[360px]"
+            hidden={activeTab === 'tiles'}
+            className="flex-grow [&:not([hidden])]:flex items-center justify-center bg-slate-950/70 border border-slate-800/80 rounded-lg p-3 overflow-hidden min-h-[360px]"
           >
             <canvas ref={previewCanvasRef} className="rounded-md max-w-full" />
           </div>
 
           <p className="text-xs text-slate-400">
-            {t('Adjust the hexagon radius and orientation on the left to match the scale of your world before entering the editor.')}</p>
+            {activeTab === 'tiles' ? t('Light, weather, effects, objects and overlays are in the Board tab once the board is built.') : t('Adjust the hexagon radius and orientation on the left to match the scale of your world before entering the editor.')}</p>
         </section>
       </div>
     </div>
