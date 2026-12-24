@@ -1112,4 +1112,7 @@ export const es: Dictionary = {
   "Violet tendrils.": "Zarcillos violetas.",
   "Butterflies": "Mariposas",
   "Butterflies over a meadow.": "Mariposas sobre un prado.",
+  "Events on the map": "Eventos del mapa",
+  "Board and effects": "Tablero y efectos",
+  "Only the board, full screen, for the projector over the table. It follows the turn, the open encounter and every effect.": "Solo el tablero, a pantalla completa, para el proyector sobre la mesa. Sigue el turno, el encuentro abierto y todos los efectos.",
 };

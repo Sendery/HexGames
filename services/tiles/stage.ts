@@ -68,7 +68,7 @@ export const OVERLAY_BLENDS = [
   opt<OverlayBlend>('overlay', 'Tint', 'Mixes with the colours below.'),
 ];
 
-export interface OverlayDef extends Option<string> { blend: OverlayBlend; scale: number; opacity: number; file: string }
+export interface OverlayDef extends Option<string> { blend: OverlayBlend; scale: number; opacity: number; file: string; /** Drawn as a pointy hex: turned on flat boards. */ hexShaped?: boolean }
 const L = (id: string, label: string, hint: string, scale = 1.2, blend: OverlayBlend = 'screen', opacity = 1): OverlayDef => ({
   id, label, hint, scale, blend, opacity, file: `/overlays/${id}.gif`,
 });
@@ -83,7 +83,7 @@ export const OVERLAY_LIBRARY: OverlayDef[] = [
   L('lightning', 'Electricity', 'Arcs jumping inside the hex.', 1.2),
   L('sparkles', 'Sparkles', 'Golden glitter, good for treasure.', 1.2),
   L('heal', 'Healing', 'Rising green lights.', 1.2),
-  L('shield', 'Shield', 'A hexagonal force field.', 1.12),
+  { ...L('shield', 'Shield', 'A hexagonal force field.', 1.12), hexShaped: true },
   L('ripples', 'Ripples', 'Rings on water.', 1.4, 'screen', 0.7),
   L('fog', 'Fog', 'Slow fog for regions or the whole board.', 1, 'screen', 0.55),
   L('target', 'Target', 'A pulsing marker for the hex in play.', 1.15),

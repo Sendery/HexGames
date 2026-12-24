@@ -569,6 +569,7 @@ const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onD
               onRotate={rotateRoomCode}
               onRemovePlayer={(id) => void removePlayer(id)}
               onPreview={() => patchUi({ view: View.Editor, layers: { previewPlayerView: true } })}
+              onEffects={() => patchUi({ view: View.Editor, sidebarTab: 'board' })}
             />
           ) : view === View.Export ? (
             <ExportView mapData={mapData} onBackToEditor={() => navigate(View.Editor)} />

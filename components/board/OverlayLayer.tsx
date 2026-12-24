@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import type { BoardOverlay, MapData } from '../../types';
-import { overlayUrl } from '../../services/tiles/stage';
+import { OVERLAY_BY_ID, overlayUrl } from '../../services/tiles/stage';
 import type { CameraView } from './engine';
 
 /** Animated images laid over hexes, regions or the whole board. Plain <img>, so any GIF, APNG or WebP works. */
@@ -34,7 +34,7 @@ const OverlayLayer: React.FC<{ map: MapData; overlays: BoardOverlay[]; view: Cam
       {placed.map(({ o, src, x, y, w, h, clip }) => {
         const img = {
           position: 'absolute' as const, left: '50%', top: '50%', maxWidth: 'none',
-          transform: `translate(-50%, -50%) rotate(${o.angle ?? 0}deg)`,
+          transform: `translate(-50%, -50%) rotate(${(o.angle ?? 0) + (orientation === 'flat' && OVERLAY_BY_ID.get(o.source)?.hexShaped ? 30 : 0)}deg)`,
         };
         return (
           <div

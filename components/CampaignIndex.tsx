@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { SessionInfo, StoryMode, TimelineTab, View, WorkspaceUIState, WorkspaceUIStatePatch } from '../types';
+import { SessionInfo, SidebarTab, StoryMode, TimelineTab, View, WorkspaceUIState, WorkspaceUIStatePatch } from '../types';
 import { t } from '../i18n';
 import { Glyph, GlyphName } from './rpg';
 import { ChevronLeftIcon, ChevronRightIcon } from './icons';
@@ -45,11 +45,20 @@ function buildIndex(ui: WorkspaceUIState, n: IndexCounts | null): Group[] {
     current: at(View.Story) && ui.storyMode === mode,
     patch: { view: View.Story, storyMode: mode },
   });
+  const sidebar = (tab: SidebarTab, label: string, glyph: GlyphName): Entry => ({
+    key: `m-${tab}`, label, glyph,
+    current: at(View.Editor) && ui.sidebarTab === tab,
+    patch: { view: View.Editor, sidebarTab: tab },
+  });
   const group = (view: View, label: string, glyph: GlyphName, children: Entry[] = []): Group => ({
     key: view, label, glyph, children, current: at(view), patch: { view },
   });
   return [
-    group(View.Editor, t('Map'), 'map'),
+    group(View.Editor, t('Map'), 'map', [
+      sidebar('events', t('Events on the map'), 'events'),
+      sidebar('regions', t('Regions'), 'region'),
+      sidebar('board', t('Board and effects'), 'gem'),
+    ]),
     group(View.Timeline, t('Timeline'), 'timeline', [
       time('flow', t('Story flow'), 'tapestry'),
       time('matrix', t('Schedule'), 'schedule'),

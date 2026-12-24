@@ -83,6 +83,7 @@ import { registerCompendiumAndChapterTools } from './compendiumTools';
 import { registerProjectionTools } from './projectionTools';
 import { registerTablePlayTools } from './tablePlayTools';
 import { registerAudioTools } from './audioTools';
+import { groundOf } from '../services/tiles/boardOps';
 import { registerBoardTools } from './boardTools';
 import { withBoardImage } from '../server/boardRendering';
 import { boardSummary } from '../services/tiles/stage';
@@ -974,7 +975,7 @@ export function createHexMapMcpServer(forward?: LiveMcpForward): McpServer {
     {
       title: 'Inspect Hex',
       description:
-        'Inspect full details for a single hex ("q,r"), including its regions, neighboring hex IDs, and scheduled/active events.',
+        'Inspect full details for a single hex ("q,r"), including its regions, neighboring hex IDs, scheduled/active events and, on tile boards, the ground (tile, movement cost, sight, objects).',
       inputSchema: {
         hexId: z.string().describe('Hex coordinate ID such as "4,3"'),
         focusOnMap: z.boolean().optional().describe('Highlight this hex in the browser UI'),
@@ -1008,6 +1009,7 @@ export function createHexMapMcpServer(forward?: LiveMcpForward): McpServer {
 
       return okJson({
         hex: { id: hex.id, q: hex.q, r: hex.r, center: hex.center },
+        ground: groundOf(mapData, hexId),
         regions,
         neighbors,
         events,

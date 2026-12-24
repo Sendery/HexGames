@@ -80,7 +80,8 @@ test('a new design keeps hexes and stage', () => {
 });
 
 test('image maps stay still pictures until somebody wakes them up', () => {
-  const { board: _board, stage: _stage, ...image } = board();
+  const { board: _board, stage: _stage, ...rest } = board();
+  const image: MapData = rest;
   assert.equal(stageOf(image).alive, false);
   assert.throws(() => paintHexes(image, ['1,1'], 'grass'), /not a tile board/);
   assert.equal(stageOf(patchStage(image, { alive: true, weather: 'rain' })).weather, 'rain');

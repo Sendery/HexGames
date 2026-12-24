@@ -141,3 +141,11 @@ export function fillHexes(map: MapData, hexIds: string[] | null, seed = map.boar
 
 export const boardProblems = (map: MapData) => validateBoard(topologyOf(map), requireBoard(map).tiles);
 export const tilesThatFit = (map: MapData, hexId: string) => { needHexes(map, [hexId]); return fittingTiles(topologyOf(map), requireBoard(map).tiles, hexId); };
+
+/** What a figure standing on the hex needs to know; undefined on image maps and holes. */
+export function groundOf(map: Pick<MapData, 'board' | 'stage'>, hexId: string) {
+  const def = TILE_BY_ID.get(map.board?.tiles[hexId]?.tile ?? '');
+  if (!def) return undefined;
+  const { id: tile, label, walkable, moveCost, blocksSight, tags } = def;
+  return { tile, label, walkable, moveCost, blocksSight, tags, objects: (map.stage?.objects ?? []).filter((o) => o.hexId === hexId).map((o) => o.name || o.object) };
+}
