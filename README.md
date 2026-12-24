@@ -69,6 +69,21 @@ Requirements: Node.js 20 or newer. AI features (AI map, dialogue script, GIFs, v
 
 ---
 
+## 🕯️ The Game Master's table
+
+Leather for tools, parchment for what is written, linen for time and wax seals for event categories. The **index** on the left lists every section at once, and **Game table** gathers what you need while playing: room and players, projector effects and PyRats. The design rules and credits are in [docs/ui-rpg.md](docs/ui-rpg.md). Some screenshots further down still show the previous look.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/rpg-01-map.webp" alt="Map"><br><sub><b>Map</b>: seals place an event on the selected hex</sub></td>
+<td width="50%"><img src="docs/screenshots/rpg-02-event.webp" alt="Event dialog"><br><sub><b>Event</b>: category seals and turn tokens</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/rpg-03-schedule.webp" alt="Schedule"><br><sub><b>Schedule</b> on linen</sub></td>
+<td><img src="docs/screenshots/rpg-04-cast.webp" alt="Cast"><br><sub><b>Cast</b>: character cards with stats and inventory</sub></td>
+</tr>
+</table>
+
 ## 🗺️ Map
 
 Pick an image (procedural, AI or upload), tune the hex grid, and start placing **events**. Click a hex to open the **Selected hex** panel, paint **regions**, filter events and switch **layers**. The bar at the bottom is the timeline: **All turns / By turn**, play and pause.
@@ -88,7 +103,9 @@ Pick an image (procedural, AI or upload), tune the hex grid, and start placing *
 
 **Schedule** shows events per turn; **Story flow** shows how the story threads run, **merge** and **split** on decisions. Each thread is a lane, each column a turn, each arrow a follow-up with the choice that leads to it.
 
-![Story flow](docs/screenshots/roles-07-story-flow.webp)
+![Story flow](docs/screenshots/rpg-05-story-flow.webp)
+
+Click an empty place in a band to add an event in that thread and turn.
 
 <table>
 <tr>
@@ -303,10 +320,13 @@ After: workspaces in one header, a **Selected hex** panel, filters, toasts with 
 
 ```
 Root.tsx                     Who is using this browser: Game Master, player, or join screen
-App.tsx                      Game Master app: header navigation, live sync (SSE), toasts, undo/redo, autosave
+App.tsx                      Game Master app: campaign index, live sync (SSE), toasts, undo/redo, autosave
 i18n/                        t(), language list, dictionaries (es.ts)
 data/starterRules.ts         Starter rule book (loaded on demand)
 components/
+  CampaignIndex.tsx          Navigation: every workspace and section
+  TableView.tsx              Game table: room, players, projector, PyRats
+  rpg.tsx                    Glyphs, wax seals, portraits, wool colours
   PlayerApp.tsx              Player app: read-only map that follows the Game Master's turn
   session.tsx                Join screen, room button, Game session dialog, language menu
   ImageSetup.tsx             Setup: procedural / AI / upload, grid preview
@@ -351,7 +371,7 @@ server.ts                    Express server: web app, /api/workspace, /api/sessi
 
 ## License
 
-This project is licensed under the MIT License.
+This project is licensed under the MIT License. Icons from [Game Icons](https://game-icons.net) (Lorc, Delapouite and contributors) are CC BY 3.0; see [docs/ui-rpg.md](docs/ui-rpg.md#credits).
 
 ## Exportar una aventura a PyRats por QR
 

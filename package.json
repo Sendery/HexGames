@@ -13,6 +13,10 @@
     "i18n:check": "node scripts/i18n-check.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/alegreya": "^5.3.1",
+    "@fontsource-variable/grenze-gotisch": "^5.3.1",
+    "@fontsource/alegreya-sans": "^5.3.1",
+    "@fontsource/grenze": "^5.3.1",
     "@google/genai": "^3.7.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@resvg/resvg-js": "^2.6.2",

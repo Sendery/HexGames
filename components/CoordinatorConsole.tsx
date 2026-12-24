@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { StoryFlow } from './StoryFlow';
+import { NewEventPreset, StoryFlow } from './StoryFlow';
+import { CategorySeal, CATEGORY_WAX, Glyph, GlyphName } from './rpg';
 import {
   Annotation,
   AnnotationCategory,
@@ -16,7 +17,6 @@ import {
   TimelineGroupBy,
 } from '../types';
 import {
-  ANNOTATION_CATEGORY_STYLES,
   DEFAULT_TIMELINE_CONFIG,
   EVENT_PRIORITY_META,
   EVENT_STATUS_META,
@@ -38,13 +38,9 @@ import {
   ChevronRightIcon,
   DeleteIcon,
   EditIcon,
-  FlagIcon,
   GitBranchIcon,
-  WorkflowIcon,
   MessageSquareIcon,
   SearchIcon,
-  SlidersIcon,
-  TableIcon,
 } from './icons';
 import { t } from '../i18n';
 
@@ -62,6 +58,8 @@ interface CoordinatorConsoleProps {
   onEditEvent: (annotation: Annotation) => void;
   /** Open the event dialog over the Timeline (used by the Story flow). */
   onEditEventInPlace?: (annotation: Annotation) => void;
+  /** Open the event dialog to add an event to a story thread and turn. */
+  onCreateEvent: (preset: NewEventPreset) => void;
   onOpenDialogue?: (annotation: Annotation) => void;
   onEditRegion: (region: Region) => void;
   onDeleteRegion: (regionId: string) => void;
@@ -75,6 +73,14 @@ interface CoordinatorConsoleProps {
 
 type ConsoleTab = TimelineTab;
 type GroupByMode = TimelineGroupBy;
+
+const TAB_TITLE: Record<ConsoleTab, { label: string; glyph: GlyphName }> = {
+  matrix: { label: 'Schedule', glyph: 'schedule' },
+  flow: { label: 'Story flow', glyph: 'tapestry' },
+  manage: { label: 'Events', glyph: 'events' },
+  milestones: { label: 'Phases', glyph: 'phases' },
+  alerts: { label: 'Alerts', glyph: 'alerts' },
+};
 
 const shiftTurnActivation = (ta: TurnActivation, delta: number): TurnActivation => {
   if (ta.type === TurnActivationType.Permanent) return ta;
@@ -97,6 +103,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
   onUpdateTimeline,
   onEditEvent,
   onEditEventInPlace,
+  onCreateEvent,
   onOpenDialogue,
   onEditRegion,
   onDeleteRegion,
@@ -313,59 +320,24 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
   ).length;
 
   return (
-    <div className="w-full max-w-[1440px] mx-auto px-4 pb-4">
-      <div className="w-full h-[calc(100vh-5.5rem)] min-h-[560px] bg-slate-900 border border-slate-800 rounded-xl flex flex-col overflow-hidden">
-        {/* Console Header */}
-        <div className="px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-4 min-w-0">
-            <h2 className="text-lg font-bold text-white whitespace-nowrap">
-              {t('Timeline')}</h2>
-            <span className="text-xs text-slate-400 font-mono tabular-nums hidden sm:inline">
-              {t('{total} total · {active} active on {turn} · {triggering} triggering', {
-                total: mapData.annotations.length,
-                active: activeCountNow,
-                turn: `${turnLabel} ${currentTurn}`,
-                triggering: triggeringCountNow,
-              })}</span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            {/* Segmented Tab Switcher */}
-            <div className="flex items-center gap-1 p-1 bg-slate-950 border border-slate-800 rounded-lg">
-              {[
-                { id: 'matrix' as ConsoleTab, label: t('Schedule'), icon: <TableIcon /> },
-                { id: 'flow' as ConsoleTab, label: t('Story flow'), icon: <WorkflowIcon /> },
-                { id: 'manage' as ConsoleTab, label: t('Events'), icon: <SlidersIcon /> },
-                { id: 'milestones' as ConsoleTab, label: t('Phases'), icon: <FlagIcon /> },
-                {
-                  id: 'alerts' as ConsoleTab,
-                  label: alerts.length > 0 ? t('Alerts ({n})', { n: alerts.length }) : t('Alerts'),
-                  icon: <AlertTriangleIcon />,
-                },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                    activeTab === tab.id
-                      ? 'bg-slate-800 text-white'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {tab.icon}
-                  <span>{tab.label}</span>
-                </button>
-              ))}
-            </div>
-
-
-          </div>
+    <div className="w-full h-full p-3 lg:p-5 lg:pl-1">
+      <div className="panel w-full h-[calc(100vh-8.5rem)] lg:h-full min-h-[520px] flex flex-col overflow-visible">
+        <div className="px-6 pt-4 pb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+          <Glyph name={TAB_TITLE[activeTab].glyph} className="w-9 h-9 text-sky-400" />
+          <h1 className="text-[2.1rem] leading-none text-slate-50">{t(TAB_TITLE[activeTab].label)}</h1>
+          <span className="text-sm text-slate-400 tabular-nums">
+            {t('{total} total · {active} active on {turn} · {triggering} triggering', {
+              total: mapData.annotations.length,
+              active: activeCountNow,
+              turn: `${turnLabel} ${currentTurn}`,
+              triggering: triggeringCountNow,
+            })}
+          </span>
         </div>
 
         {/* Filter Bar (shared for Matrix & Manager) */}
         {(activeTab === 'matrix' || activeTab === 'manage') && (
-          <div className="px-5 py-2.5 border-b border-slate-800 bg-slate-950/40 flex flex-wrap items-center justify-between gap-3">
+          <div className="px-6 pb-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 flex-grow">
               <div className="relative w-56">
                 <SearchIcon className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -440,7 +412,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
         )}
 
         {/* Main Body */}
-        <div className="flex-grow overflow-auto p-5">
+        <div className={`flex-grow min-h-0 overflow-auto ${activeTab === 'flow' ? 'mx-1 mb-1' : 'p-5 pt-3'}`}>
           {/* TAB 1: TIMELINE MATRIX */}
           {activeTab === 'matrix' && (
             <div className="space-y-4">
@@ -452,13 +424,13 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                     {t('Switch to Event Manager to create a scheduled event, or click any hex on the map.')}</p>
                 </div>
               ) : (
-                <div className="overflow-x-auto border border-slate-800 rounded-lg bg-slate-950/50">
-                  <table className="w-full border-collapse text-xs">
+                <div className="overflow-x-auto linen rounded-sm shadow-[0_6px_18px_rgb(0_0_0/0.5)]">
+                  <table className="w-full border-collapse text-sm">
                     <thead>
                       {/* Milestone Row if present */}
                       {timeline.milestones.length > 0 && (
                         <tr className="border-b border-slate-800/80 bg-slate-900/80">
-                          <th className="sticky left-0 z-10 bg-slate-900 px-3 py-1.5 text-left text-xs font-medium text-slate-400 min-w-[270px] border-r border-slate-800">
+                          <th className="sticky left-0 z-10 bg-[#e5d3a9] px-3 py-1.5 text-left text-xs font-medium text-slate-400 min-w-[270px] border-r border-slate-800">
                             {t('Phases')}</th>
                           {turns.map((t) => {
                             const ms = timeline.milestones.find(
@@ -468,14 +440,13 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                               <th
                                 key={`ms-${t}`}
                                 title={ms ? `${ms.title}${ms.notes ? `: ${ms.notes}` : ''}` : undefined}
-                                className="px-1 py-1 text-center min-w-[34px] border-r border-slate-800/40"
+                                className="px-1 py-1 text-center w-[46px] min-w-[46px] border-r border-slate-800/40"
                                 style={{
-                                  backgroundColor: ms ? `${ms.color}26` : undefined,
-                                  color: ms ? ms.color : undefined,
+                                  backgroundColor: ms ? `${ms.color}73` : undefined,
                                 }}
                               >
                                 {ms && ms.startTurn === t ? (
-                                  <span className="truncate block max-w-[90px] font-semibold">
+                                  <span className="block w-0 overflow-visible whitespace-nowrap text-left pl-1 font-bold text-slate-100">
                                     {ms.title}
                                   </span>
                                 ) : null}
@@ -489,17 +460,17 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
 
                       {/* Turn Number Header */}
                       <tr className="border-b border-slate-800 bg-slate-900/60">
-                        <th className="sticky left-0 z-10 bg-slate-900 px-3 py-2.5 text-left font-semibold text-slate-200 min-w-[270px] border-r border-slate-800">
+                        <th className="sticky left-0 z-10 bg-[#e5d3a9] px-3 py-2.5 text-left font-semibold text-slate-200 min-w-[270px] border-r border-slate-800">
                           {t('Event · Hex')}</th>
                         {turns.map((t) => (
-                          <th key={t} className="p-0 min-w-[34px] border-r border-slate-800/40">
+                          <th key={t} className="p-0 w-[46px] min-w-[46px] border-r border-slate-800/40">
                             <button
                               type="button"
                               onClick={() => onSelectTurn(t)}
-                              className={`w-full py-2 font-mono tabular-nums transition-colors ${
+                              className={`w-full py-1.5 font-display text-xl leading-6 transition-colors ${
                                 t === currentTurn
-                                  ? 'bg-sky-600 text-white font-bold'
-                                  : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                                  ? 'bg-rose-600 text-[#fff3d8]'
+                                  : 'text-slate-200 hover:bg-slate-800'
                               }`}
                             >
                               {t}
@@ -526,14 +497,13 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                           )}
 
                           {group.items.map((ann) => {
-                            const style = ANNOTATION_CATEGORY_STYLES[ann.category];
                             const status = ann.status ?? 'scheduled';
                             return (
                               <tr
                                 key={`${group.groupTitle}-${ann.id}`}
                                 className="border-b border-slate-800/60 hover:bg-slate-900/40"
                               >
-                                <td className="sticky left-0 z-10 bg-slate-950/95 px-3 py-2 border-r border-slate-800">
+                                <td className="sticky left-0 z-10 bg-[#eadbb6] px-3 py-2 border-r border-slate-800">
                                   <div className="flex items-center justify-between gap-2">
                                     <button
                                       type="button"
@@ -543,12 +513,8 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                                       }}
                                       className="flex items-center gap-2 min-w-0 text-left hover:text-sky-300 transition-colors"
                                     >
-                                      <span
-                                        className={`w-5 h-5 rounded flex items-center justify-center shrink-0 ${style.color}`}
-                                      >
-                                        {style.icon}
-                                      </span>
-                                      <span className="font-medium text-slate-100 truncate max-w-[155px]">
+                                      <CategorySeal category={ann.category} className="!w-6 !h-6" />
+                                      <span className="font-medium text-slate-100 truncate max-w-[190px]">
                                         {getAnnotationLabel(ann)}
                                       </span>
                                     </button>
@@ -570,22 +536,24 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                                         onJumpToHex(ann.hexId, ann.id);
                                       }}
                                       title={`${getAnnotationLabel(ann)} · ${turnLabel} ${t}`}
-                                      className={`p-1 text-center cursor-pointer border-r border-slate-800/30 ${
-                                        isSelectedCol ? 'bg-sky-950/35' : ''
+                                      className={`p-0 text-center cursor-pointer border-r border-dashed border-slate-700/50 hover:bg-slate-800/40 ${
+                                        isSelectedCol ? 'bg-[#ffd56b]/35' : ''
                                       }`}
                                     >
                                       {active && (
                                         <div
-                                          className={`h-4 rounded-sm mx-auto transition-opacity ${
-                                            status === 'resolved' || status === 'cancelled'
-                                              ? 'opacity-35'
-                                              : 'opacity-90'
-                                          }`}
+                                          className={`relative h-[18px] ${status === 'resolved' || status === 'cancelled' ? 'opacity-45' : ''}`}
                                           style={{
-                                            backgroundColor: style.hexColor,
-                                            outline: triggers ? '2px solid #f8fafc' : undefined,
+                                            background: `repeating-linear-gradient(115deg, transparent 0 4px, rgb(255 241 207 / .33) 4px 6px), ${CATEGORY_WAX[ann.category].wax}`,
+                                            marginLeft: isAnnotationActiveOnTurn(ann, t - 1) && t > 1 ? -1 : 6,
+                                            marginRight: isAnnotationActiveOnTurn(ann, t + 1) && t < maxTurn ? -1 : 6,
+                                            boxShadow: '0 2px 3px rgb(60 34 8 / .4)',
                                           }}
-                                        />
+                                        >
+                                          {triggers && (
+                                            <CategorySeal category={ann.category} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 !w-7 !h-7 z-[1]" />
+                                          )}
+                                        </div>
                                       )}
                                     </td>
                                   );
@@ -671,7 +639,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
               {/* Quick Schedule Form */}
               <form
                 onSubmit={handleQuickCreate}
-                className="p-4 bg-slate-950/60 border border-slate-800 rounded-xl grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+                className="paper sheet p-6 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
               >
                 <div className="md:col-span-3">
                   <label className="block text-xs font-medium text-slate-400 mb-1">
@@ -707,7 +675,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                   >
                     {Object.values(AnnotationCategory).map((c) => (
                       <option key={c} value={c}>
-                        {c}
+                        {t(c)}
                       </option>
                     ))}
                   </select>
@@ -812,8 +780,8 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
               )}
 
               {/* Data Grid */}
-              <div className="overflow-x-auto border border-slate-800 rounded-lg">
-                <table className="w-full border-collapse text-xs">
+              <div className="paper overflow-x-auto rounded-sm shadow-lg">
+                <table className="w-full border-collapse text-sm">
                   <thead>
                     <tr className="bg-slate-950/80 border-b border-slate-800 text-slate-400">
                       <th className="p-2.5 text-left w-8">
@@ -837,7 +805,6 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                   </thead>
                   <tbody>
                     {filteredEvents.map((ann) => {
-                      const style = ANNOTATION_CATEGORY_STYLES[ann.category];
                       const st = ann.status ?? 'scheduled';
                       const pr = ann.priority ?? 'normal';
                       return (
@@ -855,11 +822,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                           </td>
                           <td className="p-2.5">
                             <div className="flex items-center gap-2">
-                              <span
-                                className={`w-5 h-5 rounded flex items-center justify-center shrink-0 ${style.color}`}
-                              >
-                                {style.icon}
-                              </span>
+                              <CategorySeal category={ann.category} className="!w-6 !h-6" />
                               <div>
                                 <p className="font-semibold text-slate-100">
                                   {getAnnotationLabel(ann)}
@@ -963,8 +926,8 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
           {activeTab === 'milestones' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-5 space-y-5">
-                <div className="p-4 bg-slate-950/60 border border-slate-800 rounded-xl space-y-4">
-                  <h3 className="text-sm font-semibold text-white">{t('Timeline Settings')}</h3>
+                <div className="paper sheet p-6 space-y-4">
+                  <h3 className="font-display text-2xl leading-7 text-white">{t('Timeline Settings')}</h3>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-slate-400 mb-1">
@@ -1024,9 +987,9 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
 
                 <form
                   onSubmit={handleAddMilestone}
-                  className="p-4 bg-slate-950/60 border border-slate-800 rounded-xl space-y-3"
+                  className="paper sheet p-6 space-y-3"
                 >
-                  <h3 className="text-sm font-semibold text-white">{t('Add phase')}</h3>
+                  <h3 className="font-display text-2xl leading-7 text-white">{t('Add phase')}</h3>
                   <input
                     type="text"
                     value={milestoneTitle}
@@ -1088,11 +1051,11 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
               </div>
 
               <div className="lg:col-span-7 space-y-3">
-                <h3 className="text-sm font-semibold text-white">
+                <h3 className="font-display text-2xl leading-7 text-white">
                   {t('Phases ({n})', { n: timeline.milestones.length })}
                 </h3>
                 {timeline.milestones.length === 0 ? (
-                  <p className="text-xs text-slate-400 py-8 text-center border border-slate-800 rounded-xl bg-slate-950/40">
+                  <p className="text-xs text-slate-400 py-8 text-center paper rounded-sm shadow-lg">
                     {t('No phases added yet. Milestones highlight chapters and era bands directly on the timeline ruler.')}</p>
                 ) : (
                   <div className="space-y-2">
@@ -1101,7 +1064,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                       .map((ms) => (
                         <div
                           key={ms.id}
-                          className="p-3.5 bg-slate-950/60 border border-slate-800 rounded-xl flex items-start justify-between gap-3"
+                          className="paper rounded-sm shadow-lg p-3.5 flex items-start justify-between gap-3"
                         >
                           <div className="flex items-start gap-3">
                             <span
@@ -1150,6 +1113,8 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
               mapData={mapData}
               currentTurn={currentTurn}
               turnLabel={turnLabel}
+              onSelectTurn={onSelectTurn}
+              onCreateEvent={onCreateEvent}
               onOpenEvent={(eventId) => {
                 const ann = mapData.annotations.find((a) => a.id === eventId);
                 if (ann) (onEditEventInPlace ?? onEditEvent)(ann);
@@ -1161,11 +1126,11 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
           {activeTab === 'alerts' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-6 space-y-3">
-                <h3 className="text-sm font-semibold text-white">
+                <h3 className="font-display text-2xl leading-7 text-white">
                   {t('Coordination diagnostics ({n})', { n: alerts.length })}
                 </h3>
                 {alerts.length === 0 ? (
-                  <div className="p-6 border border-slate-800 rounded-xl bg-slate-950/40 flex items-center gap-3 text-xs text-emerald-300">
+                  <div className="p-6 paper rounded-sm shadow-lg flex items-center gap-3 text-xs text-emerald-300">
                     <CheckCircleIcon className="w-5 h-5 shrink-0" />
                     <span>
                       {t('Timeline pacing looks balanced. No event spikes, hex stacks, or out-of-range triggers detected.')}</span>
@@ -1175,7 +1140,7 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
                     {alerts.map((al) => (
                       <div
                         key={al.id}
-                        className="p-3.5 bg-slate-950/60 border border-slate-800 rounded-xl flex items-center justify-between gap-3 text-xs"
+                        className="paper rounded-sm shadow-lg p-3.5 flex items-center justify-between gap-3 text-xs"
                       >
                         <div className="flex items-start gap-2.5">
                           <AlertTriangleIcon
@@ -1204,14 +1169,14 @@ export const CoordinatorConsole: React.FC<CoordinatorConsoleProps> = ({
               </div>
 
               <div className="lg:col-span-6 space-y-3">
-                <h3 className="text-sm font-semibold text-white">
+                <h3 className="font-display text-2xl leading-7 text-white">
                   {t('Regions overview ({n})', { n: mapData.regions.length })}
                 </h3>
                 {mapData.regions.length === 0 ? (
-                  <p className="text-xs text-slate-400 p-6 border border-slate-800 rounded-xl bg-slate-950/40">
+                  <p className="text-xs text-slate-400 p-6 paper rounded-sm shadow-lg">
                     {t('No regions defined yet. Create regions from the Regions tab in the editor sidebar.')}</p>
                 ) : (
-                  <div className="border border-slate-800 rounded-xl overflow-hidden">
+                  <div className="paper rounded-sm shadow-lg overflow-hidden">
                     <table className="w-full text-xs border-collapse">
                       <thead>
                         <tr className="bg-slate-950/80 border-b border-slate-800 text-slate-400">

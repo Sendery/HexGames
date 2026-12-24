@@ -1,4 +1,4 @@
-import { Tabs } from './ui';
+import { Glyph, GlyphName, Portrait } from './rpg';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Annotation,
@@ -64,6 +64,13 @@ interface DialogueStudioModalProps {
   isAutoPlaying: boolean;
   onAutoPlayChange: (playing: boolean) => void;
 }
+
+const MODE_TITLE: Record<StoryMode, { label: string; glyph: GlyphName }> = {
+  player: { label: 'Play scenes', glyph: 'play' },
+  editor: { label: 'Write scenes', glyph: 'edit' },
+  cast: { label: 'Cast', glyph: 'cast' },
+  chapters: { label: 'Chapters', glyph: 'chapters' },
+};
 
 export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
   mapData,
@@ -222,6 +229,19 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
     : undefined;
   const activeCharacterGif =
     activePlayerLine?.gifUrl || activePlayerCharacter?.defaultGifUrl || '';
+  /** Up to three speakers of the scene stand on stage; whoever talks steps forward. */
+  const stageCast = (() => {
+    const names = [...new Set(activePlayerLines.map((l) => l.speakerName))];
+    const at = Math.max(0, names.indexOf(activePlayerLine?.speakerName ?? ''));
+    const from = Math.max(0, Math.min(at - 1, names.length - 3));
+    return names.slice(from, from + 3).map((name) => {
+      const id = activePlayerLines.find((l) => l.speakerName === name)?.characterId;
+      const ch = id ? charMap.get(id) : undefined;
+      const active = name === activePlayerLine?.speakerName;
+      const gif = (active && activeCharacterGif) || ch?.defaultGifUrl;
+      return { name, role: ch?.role, active, color: ch?.color ?? '#8f5c1c', gif: gif && isSafeMediaUrl(gif) ? gif : undefined };
+    });
+  })();
   const activeSceneGif = selectedEvent?.dialogue?.sceneGifUrl || '';
   const currentLinearIndex = linearDialogueEvents.findIndex(
     (e) => e.id === selectedEventId
@@ -495,49 +515,26 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
   };
 
   return (
-    <div className="w-full max-w-[1440px] mx-auto px-4 pb-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-xl w-full h-[calc(100vh-5.5rem)] min-h-[560px] flex flex-col overflow-hidden">
+    <div className="w-full h-full p-3 lg:p-5 lg:pl-1">
+      <div className="panel w-full lg:h-full min-h-[560px] flex flex-col">
         {/* Top Modal Bar */}
-        <div className="px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <MessageSquareIcon className="w-5 h-5 text-sky-400 shrink-0" />
-            <div>
-              <h2 className="text-lg font-bold text-white leading-tight">{t('Story')}</h2>
-              <p className="text-sm text-slate-400">
-                {t('{beats} story beats · {cast} cast members', { beats: linearDialogueEvents.length, cast: characters.length })}</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Tabs<StoryMode>
-              label={t('Story mode')}
-              value={mode}
-              onChange={setMode}
-              items={[
-                { id: 'player', label: t('Play') },
-                { id: 'editor', label: t('Edit') },
-                {
-                  id: 'cast',
-                  label: t('Cast'),
-                  badge: <span className="font-mono text-xs text-slate-400 tabular-nums">{characters.length}</span>,
-                },
-                {
-                  id: 'chapters',
-                  label: t('Chapters'),
-                  badge: <span className="font-mono text-xs text-slate-400 tabular-nums">{(mapData.chapters || []).length}</span>,
-                },
-              ]}
-            />
-          </div>
+        <div className="px-6 pt-4 pb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+          <Glyph name={MODE_TITLE[mode].glyph} className="w-9 h-9 text-sky-400" />
+          <h1 className="text-[2.1rem] leading-none text-slate-50">{t(MODE_TITLE[mode].label)}</h1>
+          <p className="text-sm text-slate-400">
+            {t('{beats} story beats · {cast} cast members', { beats: linearDialogueEvents.length, cast: characters.length })}
+          </p>
         </div>
 
         {/* Main Body: Left Linear Beats Track + Right Stage/Editor */}
-        {mode === 'chapters' ? (
+        {mode === 'cast' ? (
+          <div className="flex-grow min-h-0 overflow-y-auto px-6 pb-6 pt-1">{castPanel}</div>
+        ) : mode === 'chapters' ? (
           <div className="flex-grow min-h-0 overflow-hidden">{chaptersPanel}</div>
         ) : (
         <div className="flex-grow min-h-0 flex flex-col lg:flex-row overflow-hidden">
           {/* Left Rail: Linear Story Points & Map Events */}
-          <aside className="w-full lg:w-72 border-b lg:border-b-0 lg:border-r border-slate-800 bg-slate-950/60 p-3 flex flex-col gap-3 overflow-y-auto shrink-0">
+          <aside className="w-full lg:w-72 border-t border-slate-800 bg-slate-950/45 p-3 pl-4 flex flex-col gap-3 overflow-y-auto shrink-0">
             <div>
               <p className="text-xs font-semibold text-slate-400 mb-2">
                 {t('Story beats (in order)')}</p>
@@ -564,7 +561,6 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                             onClick={() => {
                               setSelectedEventId(ev.id);
                               onJumpToHex(ev.hexId, ev.id);
-                              if (mode === 'cast') setMode('player');
                             }}
                             className="text-left min-w-0 flex-grow"
                           >
@@ -611,7 +607,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
               <div className="pt-2 border-t border-slate-800">
                 <p className="text-xs font-semibold text-slate-400 mb-1.5">
                   {t('Other events (add dialogue)')}</p>
-                <div className="space-y-1 max-h-44 overflow-y-auto pr-0.5">
+                <div className="space-y-1 ">
                   {mapData.annotations
                     .filter((a) => !a.dialogue)
                     .map((ev) => (
@@ -640,10 +636,8 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
           </aside>
 
           {/* Right Pane: Player OR Studio Editor */}
-          <div className="flex-grow min-w-0 overflow-y-auto p-5">
-            {mode === 'cast' ? (
-              <div className="max-w-2xl">{castPanel}</div>
-            ) : !selectedEvent ? (
+          <div className={`flex-grow min-w-0 overflow-y-auto p-5 ${mode === 'editor' ? 'paper' : 'border-t border-slate-800'}`}>
+            {!selectedEvent ? (
               <div className="h-full flex flex-col items-center justify-center text-center py-12 space-y-2">
                 <MessageSquareIcon className="w-8 h-8 text-slate-600" />
                 <p className="text-sm font-medium text-slate-300">
@@ -665,7 +659,7 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                       <span>·</span>
                       <span>{formatTurnActivation(selectedEvent.turnActivation, turnLabel)}</span>
                     </div>
-                    <h3 className="text-lg font-bold text-white mt-0.5">
+                    <h3 className="font-display font-normal text-3xl leading-9 text-white">
                       {selectedEvent.dialogue?.title || getAnnotationLabel(selectedEvent)}
                     </h3>
                   </div>
@@ -700,54 +694,29 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                   </div>
                 ) : (
                   <>
-                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4 bg-slate-950/80 border border-slate-800 rounded-xl p-4">
-                      {/* Visual GIF Frame */}
-                      <div className="md:col-span-5 flex flex-col gap-3">
-                        <div className="relative aspect-[4/3] w-full rounded-lg overflow-hidden bg-slate-900 border border-slate-800 flex items-center justify-center">
-                          {activeCharacterGif && isSafeMediaUrl(activeCharacterGif) ? (
-                            <img
-                              src={activeCharacterGif}
-                              alt={activePlayerLine?.speakerName || t('Character GIF')}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-contain"
-                            />
-                          ) : activeSceneGif && isSafeMediaUrl(activeSceneGif) ? (
-                            <img
-                              src={activeSceneGif}
-                              alt={t('Scene GIF')}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <div className="flex flex-col items-center justify-center p-4 text-center">
-                              <div
-                                className="w-16 h-16 rounded-full flex items-center justify-center text-xl font-bold text-slate-950 mb-2"
-                                style={{
-                                  backgroundColor: activePlayerCharacter?.color || '#38bdf8',
-                                }}
-                              >
-                                {(activePlayerLine?.speakerName || title || 'EV')
-                                  .slice(0, 2)
-                                  .toUpperCase()}
-                              </div>
-                              <p className="text-xs text-slate-400">
-                                {activePlayerLine?.speakerName || t('No GIF attached')}
-                              </p>
-                            </div>
-                          )}
-
-                          {activeSceneGif &&
-                            activeCharacterGif &&
-                            isSafeMediaUrl(activeSceneGif) && (
-                              <img
-                                src={activeSceneGif}
-                                alt={t('Scene backdrop thumbnail')}
-                                referrerPolicy="no-referrer"
-                                className="absolute bottom-2 right-2 w-20 h-14 object-cover rounded border border-slate-700 shadow-md"
-                              />
-                            )}
+                    <div className="space-y-4">
+                      {/* Stage: scene behind, speaker in a portrait frame, words on parchment */}
+                      <div className="panel overflow-visible">
+                        <div className="relative h-[17rem] xl:h-[21rem] overflow-hidden bg-[#0d0805]">
+                          <img
+                            src={activeSceneGif && isSafeMediaUrl(activeSceneGif) ? activeSceneGif : mapData.image}
+                            alt={activeSceneGif ? t('Scene GIF') : ''}
+                            referrerPolicy="no-referrer"
+                            className={`absolute inset-0 w-full h-full object-cover ${activeSceneGif ? '' : 'opacity-55 sepia-[.45] scale-125'}`}
+                          />
+                          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_30%,transparent_30%,rgb(13_8_5/0.85))]" />
+                          <div className="absolute inset-x-6 bottom-0 flex items-end justify-center gap-6">
+                            {stageCast.map((sp) => (
+                              <figure key={sp.name} className={`flex flex-col items-center transition-all duration-300 ${sp.active ? '' : 'opacity-55 scale-[0.8] origin-bottom'}`}>
+                                <Portrait name={sp.name} role={sp.role} color={sp.color} src={sp.gif} className={sp.active ? 'w-40 h-48' : 'w-32 h-40'} />
+                                <figcaption className="-mt-3 relative inline-block px-4 py-0.5 font-display text-xl text-[#fff3d8]" style={{ background: `color-mix(in srgb, ${sp.color} 45%, #2a1008)` }}>
+                                  {sp.name}
+                                </figcaption>
+                              </figure>
+                            ))}
+                          </div>
                         </div>
-
+                      </div>
                         {/* Separate Audio Track Player */}
                         {selectedEvent.dialogue.audioTrackUrl &&
                           isSafeMediaUrl(selectedEvent.dialogue.audioTrackUrl) && (
@@ -765,28 +734,22 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                               />
                             </div>
                           )}
-                      </div>
-
+                      
                       {/* Dialogue Lines & Script Reader */}
-                      <div className="md:col-span-7 flex flex-col justify-between gap-3">
+                      <div className="space-y-4">
                         {activePlayerLines.length > 0 ? (
                           <>
-                            <div className="p-4 bg-slate-900/90 border border-slate-800 rounded-lg space-y-2">
+                            <div className="paper sheet px-9 py-6 space-y-2 min-h-[8.5rem]">
                               <div className="flex items-center justify-between gap-2">
                                 <div className="flex items-center gap-2 text-xs">
-                                  <span
-                                    className="font-bold text-sm"
-                                    style={{
-                                      color: activePlayerCharacter?.color || '#38bdf8',
-                                    }}
-                                  >
+                                  <span className="font-display text-2xl leading-7">
                                     {activePlayerLine?.speakerName}
                                   </span>
                                   {activePlayerLine?.emotion && (
                                     <>
                                       <span className="text-slate-600">·</span>
                                       <span className="text-slate-400 capitalize">
-                                        {activePlayerLine.emotion}
+                                        {t(activePlayerLine.emotion)}
                                       </span>
                                     </>
                                   )}
@@ -795,8 +758,8 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                                   {t('Line {n} / {total}', { n: activeLineIdx + 1, total: activePlayerLines.length })}
                                 </span>
                               </div>
-                              <p className="text-sm text-slate-100 leading-relaxed">
-                                "{activePlayerLine?.text}"
+                              <p className="font-serif text-2xl leading-9">
+                                «{activePlayerLine?.text}»
                               </p>
                               {activePlayerLine?.audioUrl &&
                                 isSafeMediaUrl(activePlayerLine.audioUrl) && (
@@ -809,56 +772,28 @@ export const DialogueStudioModal: React.FC<DialogueStudioModalProps> = ({
                             </div>
 
                             {/* Linear Beat Controls */}
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => handleStepBeat(-1)}
-                                  disabled={linearDialogueEvents.length <= 1}
-                                  className="px-2.5 py-1.5 text-xs bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 rounded-md flex items-center gap-1"
-                                >
-                                  <SkipBackIcon /> {t('Prev Beat')}</button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setActiveLineIdx((i) => Math.max(0, i - 1))
-                                  }
-                                  disabled={activeLineIdx === 0}
-                                  className="px-2.5 py-1.5 text-xs bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 rounded-md"
-                                >
-                                  {t('Prev Line')}</button>
-                                <button
-                                  type="button"
-                                  onClick={() => setIsAutoPlaying((p) => !p)}
-                                  className={`px-3 py-1.5 text-xs font-semibold rounded-md flex items-center gap-1 ${
-                                    isAutoPlaying
-                                      ? 'bg-amber-500 text-slate-950'
-                                      : 'bg-sky-600 hover:bg-sky-500 text-white'
-                                  }`}
-                                >
-                                  {isAutoPlaying ? <PauseIcon /> : <PlayIcon />}
-                                  {isAutoPlaying ? t('Pause') : t('Play Linear')}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setActiveLineIdx((i) =>
-                                      Math.min(activePlayerLines.length - 1, i + 1)
-                                    )
-                                  }
-                                  disabled={activeLineIdx >= activePlayerLines.length - 1}
-                                  className="px-2.5 py-1.5 text-xs bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 rounded-md"
-                                >
-                                  {t('Next Line')}</button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleStepBeat(1)}
-                                  disabled={linearDialogueEvents.length <= 1}
-                                  className="px-2.5 py-1.5 text-xs bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 rounded-md flex items-center gap-1"
-                                >
-                                  {t('Next Beat')}{' '}<SkipForwardIcon />
-                                </button>
-                              </div>
+                            <div className="flex flex-wrap items-center justify-center gap-2">
+                              <button type="button" onClick={() => handleStepBeat(-1)} disabled={linearDialogueEvents.length <= 1} className="btn btn-quiet">
+                                <SkipBackIcon /> {t('Prev Beat')}
+                              </button>
+                              <button type="button" onClick={() => setActiveLineIdx((i) => Math.max(0, i - 1))} disabled={activeLineIdx === 0} className="btn btn-quiet">
+                                {t('Prev Line')}
+                              </button>
+                              <button type="button" onClick={() => setIsAutoPlaying((p) => !p)} aria-pressed={isAutoPlaying} className="btn btn-primary !px-6 !py-2.5">
+                                {isAutoPlaying ? <PauseIcon /> : <PlayIcon />}
+                                {isAutoPlaying ? t('Pause') : t('Play Linear')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setActiveLineIdx((i) => Math.min(activePlayerLines.length - 1, i + 1))}
+                                disabled={activeLineIdx >= activePlayerLines.length - 1}
+                                className="btn btn-quiet"
+                              >
+                                {t('Next Line')}
+                              </button>
+                              <button type="button" onClick={() => handleStepBeat(1)} disabled={linearDialogueEvents.length <= 1} className="btn btn-quiet">
+                                {t('Next Beat')} <SkipForwardIcon />
+                              </button>
                             </div>
 
                             {/* Script Line List */}

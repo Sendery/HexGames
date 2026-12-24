@@ -58,8 +58,8 @@ export default function AdventureQr({ mapData, gmKey }: { mapData: MapData; gmKe
     } finally { setPending(false); }
   }
 
-  return <section className="space-y-2 rounded-xl border border-amber-900/80 bg-slate-950/60 p-4 text-slate-200" aria-label="Exportar a PyRats">
-    <h3 className="font-semibold text-amber-200">Pasar aventura a PyRats</h3>
+  return <section className="panel space-y-3 p-6 text-slate-200" aria-label="Exportar a PyRats">
+    <h3 className="font-display font-normal text-2xl leading-7 text-slate-50">Pasar aventura a PyRats</h3>
     <p className="text-sm text-slate-300">Genera un QR que da acceso a la copia de máster durante 10 minutos. No lo compartas con los jugadores.</p>
     <label className="block text-sm" htmlFor="pyrats-address">Dirección de HexGames para el móvil</label>
     <input id="pyrats-address" type="url" autoComplete="off" spellCheck={false} value={address}
@@ -68,10 +68,10 @@ export default function AdventureQr({ mapData, gmKey }: { mapData: MapData; gmKe
       placeholder="http://192.168.1.25:3000" />
     {local && <p className="text-xs text-slate-400">Usa la IP del ordenador en la misma red Wi-Fi; localhost no llega desde el teléfono. Usa HTTPS fuera de la red de confianza.</p>}
     <button type="button" onClick={create} disabled={!gmKey || pending}
-      className="rounded-lg bg-amber-200 px-4 py-2 font-semibold text-slate-900 disabled:opacity-50">
+      className="btn btn-primary">
       {pending ? 'Preparando…' : 'Generar QR para PyRats'}
     </button>
-    {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+    {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
     {notice && <p role="status" className="text-sm text-slate-300">{notice}</p>}
     {ticket && <div className="space-y-2">
       <img src={ticket.png} alt="Código QR de la aventura para PyRats" width="260" height="260" className="rounded" />

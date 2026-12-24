@@ -9,12 +9,18 @@ import {
   TurnActivationType,
 } from '../types';
 import {
-  ANNOTATION_CATEGORY_STYLES,
   EVENT_PRIORITY_META,
   EVENT_STATUS_META,
 } from '../constants';
-import { formatTurnActivation, getAnnotationLabel, hasEventDialogue } from '../services/mapService';
+import {
+  doesAnnotationTriggerOnTurn,
+  formatTurnActivation,
+  getAnnotationLabel,
+  hasEventDialogue,
+  isAnnotationActiveOnTurn,
+} from '../services/mapService';
 import { Modal } from './ui';
+import { CategorySeal, SealPicker, STATUS_DYE } from './rpg';
 import {
   AddIcon,
   CheckCircleIcon,
@@ -45,6 +51,22 @@ interface EventFormModalProps {
   onClose: () => void;
   /** Player view: details only, nothing can be changed. */
   readOnly?: boolean;
+  maxTurn: number;
+  /** Starting values for a new event (from the Story flow or a category seal on the map). */
+  preset?: EventPreset | null;
+  /** Hexes a new event can be moved to before saving. */
+  places?: EventPlace[];
+}
+
+export interface EventPreset {
+  thread?: string;
+  turn?: number;
+  category?: AnnotationCategory;
+}
+
+export interface EventPlace {
+  id: string;
+  label: string;
 }
 
 export interface FollowUpDraft {
@@ -63,6 +85,9 @@ interface EventFormProps {
   onSubmit: (annotation: Annotation) => void;
   onCancel: () => void;
   onCreateFollowUp?: (causeId: string, draft: FollowUpDraft) => Annotation | null;
+  maxTurn: number;
+  preset?: EventPreset | null;
+  places?: EventPlace[];
 }
 
 /** Add/edit form. Module-level so it keeps its state across parent re-renders. */
@@ -75,23 +100,28 @@ const EventForm: React.FC<EventFormProps> = ({
   onSubmit,
   onCancel,
   onCreateFollowUp,
+  maxTurn,
+  preset,
+  places,
 }) => {
+  const [placeId, setPlaceId] = useState(hex.id);
   const [followUp, setFollowUp] = useState<FollowUpDraft | null>(null);
   const [title, setTitle] = useState(currentTarget?.title || '');
   const [category, setCategory] = useState<AnnotationCategory>(
-    currentTarget?.category || AnnotationCategory.Interest
+    currentTarget?.category || preset?.category || AnnotationCategory.Interest
   );
   const [status, setStatus] = useState<EventStatus>(currentTarget?.status || 'scheduled');
   const [priority, setPriority] = useState<EventPriority>(currentTarget?.priority || 'normal');
   const [text, setText] = useState(currentTarget?.text || '');
   const [turnActivation, setTurnActivation] = useState<TurnActivation>(
-    currentTarget?.turnActivation || { type: TurnActivationType.Permanent }
+    currentTarget?.turnActivation ||
+      (preset?.turn ? { type: TurnActivationType.Exact, startTurn: preset.turn } : { type: TurnActivationType.Permanent })
   );
   const [linkedEventIds, setLinkedEventIds] = useState<string[]>(
     currentTarget?.linkedEventIds || []
   );
   const [linkLabels, setLinkLabels] = useState<Record<string, string>>(currentTarget?.linkLabels || {});
-  const [thread, setThread] = useState(currentTarget?.thread || '');
+  const [thread, setThread] = useState(currentTarget?.thread || preset?.thread || '');
   const [hiddenFromPlayers, setHiddenFromPlayers] = useState(Boolean(currentTarget?.hiddenFromPlayers));
   const knownThreads = Array.from(
     new Set(allAnnotations.map((a) => a.thread?.trim()).filter((v): v is string => Boolean(v)))
@@ -135,7 +165,7 @@ const EventForm: React.FC<EventFormProps> = ({
       id:
         currentTarget?.id ||
         `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      hexId: hex.id,
+      hexId: placeId,
       category,
       title: title.trim() || undefined,
       text: text.trim(),
@@ -159,27 +189,34 @@ const EventForm: React.FC<EventFormProps> = ({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="flex justify-between items-center">
-        <h3 className="text-lg font-bold text-white">
-          {isEditing ? t('Edit event') : t('New event')} ·{' '}
-          <span className="font-mono text-sky-400">
-            ({hex.q}, {hex.r})
-          </span>
-        </h3>
-        <button
-          type="button"
-          onClick={onCancel}
-          aria-label={t('Close form')}
-          className="p-1 text-slate-400 hover:text-white rounded-md"
-        >
+    <form onSubmit={handleSubmit} className="flex flex-col max-h-[calc(92vh-5rem)]">
+      <div className="flex justify-between items-start gap-3 pb-3">
+        <div>
+          <h2 className="text-3xl leading-8">{isEditing ? t('Edit event') : t('New event')}</h2>
+          {!isEditing && places ? (
+            <label className="flex items-center gap-2 mt-1 text-sm text-slate-300">
+              {t('Place')}
+              <select value={placeId} onChange={(e) => setPlaceId(e.target.value)} className="px-2 py-1 bg-slate-950 border border-slate-700 rounded-md">
+                {places.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p className="text-sm text-slate-300">{t('Hex ({id})', { id: `${hex.q}, ${hex.r}` })}</p>
+          )}
+        </div>
+        <button type="button" onClick={onCancel} aria-label={t('Close form')} className="relative z-10 p-1 text-slate-400 hover:text-white">
           <CloseIcon />
         </button>
       </div>
 
-      <div className="space-y-3 max-h-[68vh] overflow-y-auto pr-1">
+      <div className="min-h-0 overflow-y-auto -ml-1.5 pl-1.5 pt-1 pr-2 grid md:grid-cols-2 gap-x-8 gap-y-4 content-start">
+      <div className="space-y-4">
         <div>
-          <label htmlFor="event-title" className="block text-xs font-medium text-slate-400 mb-1">
+          <label htmlFor="event-title" className="block text-sm font-bold text-slate-300 mb-1">
             {t('Event Title')}</label>
           <input
             id="event-title"
@@ -192,75 +229,24 @@ const EventForm: React.FC<EventFormProps> = ({
           />
         </div>
 
-        <div className="grid grid-cols-3 gap-2.5">
-          <div>
-            <label htmlFor="category" className="block text-xs font-medium text-slate-400 mb-1">
-              {t('Category')}</label>
-            <select
-              id="category"
-              value={category}
-              onChange={(e) => setCategory(e.target.value as AnnotationCategory)}
-              className="w-full px-2.5 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
-            >
-              {Object.values(AnnotationCategory).map((cat) => (
-                <option key={cat} value={cat}>
-                  {ANNOTATION_CATEGORY_STYLES[cat].icon} {t(cat)}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="status" className="block text-xs font-medium text-slate-400 mb-1">
-              {t('Status')}</label>
-            <select
-              id="status"
-              value={status}
-              onChange={(e) => setStatus(e.target.value as EventStatus)}
-              className="w-full px-2.5 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
-            >
-              {(Object.keys(EVENT_STATUS_META) as EventStatus[]).map((st) => (
-                <option key={st} value={st}>
-                  {t(EVENT_STATUS_META[st].label)}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="priority" className="block text-xs font-medium text-slate-400 mb-1">
-              {t('Priority')}</label>
-            <select
-              id="priority"
-              value={priority}
-              onChange={(e) => setPriority(e.target.value as EventPriority)}
-              className="w-full px-2.5 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
-            >
-              {(Object.keys(EVENT_PRIORITY_META) as EventPriority[]).map((pr) => (
-                <option key={pr} value={pr}>
-                  {t(EVENT_PRIORITY_META[pr].label)}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+        <SealPicker value={category} onChange={setCategory} label={t('Category')} />
 
         <div>
-          <label htmlFor="text" className="block text-xs font-medium text-slate-400 mb-1">
+          <label htmlFor="text" className="block text-sm font-bold text-slate-300 mb-1">
             {t('Notes & Resolution Conditions')}</label>
           <textarea
             id="text"
             value={text}
             onChange={(e) => setText(e.target.value)}
             className="w-full p-2.5 text-sm bg-slate-950 border border-slate-800 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500"
-            rows={2}
+            rows={4}
             placeholder={t('Describe triggers, actors, rewards, or effects...')}
           />
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
           <div>
-            <label htmlFor="thread" className="block text-xs font-medium text-slate-400 mb-1">
+            <label htmlFor="thread" className="block text-sm font-bold text-slate-300 mb-1">
               {t('Story thread')}</label>
             <input
               id="thread"
@@ -296,11 +282,14 @@ const EventForm: React.FC<EventFormProps> = ({
           </label>
         </div>
 
+      </div>
+      <div className="space-y-4">
         {/* Timeline Schedule */}
-        <div className="space-y-2.5 pt-3 border-t border-slate-800">
-          <span className="block text-xs font-medium text-slate-400">
+        <div className="space-y-2.5">
+          <span className="block text-sm font-bold text-slate-300">
             {t('When it happens ({label})', { label: turnLabel })}
           </span>
+          <TurnStrip maxTurn={maxTurn} value={turnActivation} onChange={setTurnActivation} turnLabel={turnLabel} />
           <div className="grid grid-cols-5 gap-1 p-1 bg-slate-950 border border-slate-800 rounded-lg">
             {[
               { type: TurnActivationType.Permanent, label: t('Always') },
@@ -478,6 +467,21 @@ const EventForm: React.FC<EventFormProps> = ({
           )}
         </div>
 
+        <div className="grid grid-cols-2 gap-3">
+          <Choice
+            label={t('Status')}
+            value={status}
+            onChange={setStatus}
+            options={(Object.keys(EVENT_STATUS_META) as EventStatus[]).map((id) => ({ id, label: t(EVENT_STATUS_META[id].label), color: STATUS_DYE[id] }))}
+          />
+          <Choice
+            label={t('Priority')}
+            value={priority}
+            onChange={setPriority}
+            options={(Object.keys(EVENT_PRIORITY_META) as EventPriority[]).map((id) => ({ id, label: t(EVENT_PRIORITY_META[id].label), color: EVENT_PRIORITY_META[id].borderColor }))}
+          />
+        </div>
+
         {/* Linked / Chained Events */}
         {(linkableEvents.length > 0 || onCreateFollowUp) && (
           <div className="space-y-2 pt-3 border-t border-slate-800">
@@ -593,17 +597,18 @@ const EventForm: React.FC<EventFormProps> = ({
           </div>
         )}
       </div>
+      </div>
 
-      <div className="pt-2 flex justify-end gap-2">
+      <div className="pt-4 flex justify-end gap-2">
         <button
           type="button"
           onClick={onCancel}
-          className="px-4 py-2 text-sm font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors"
+          className="btn btn-quiet"
         >
           {t('Cancel')}</button>
         <button
           type="submit"
-          className="px-4 py-2 text-sm font-semibold text-white bg-sky-600 hover:bg-sky-500 rounded-lg transition-colors flex items-center gap-2"
+          className="btn btn-primary"
         >
           <SaveIcon /> {t('Save event')}</button>
       </div>
@@ -611,7 +616,79 @@ const EventForm: React.FC<EventFormProps> = ({
   );
 };
 
+/** The campaign's turns in a row: shows when the event is on, and a click sets it. */
+const TurnStrip: React.FC<{
+  maxTurn: number;
+  value: TurnActivation;
+  onChange: (value: TurnActivation) => void;
+  turnLabel: string;
+}> = ({ maxTurn, value, onChange, turnLabel }) => {
+  const pick = (turn: number) => {
+    if (value.type === TurnActivationType.Permanent) return onChange({ type: TurnActivationType.Exact, startTurn: turn });
+    const start = value.startTurn ?? 1;
+    if (value.type === TurnActivationType.Range && turn > start) return onChange({ ...value, endTurn: turn });
+    onChange({ ...value, startTurn: turn, ...(value.endTurn ? { endTurn: Math.max(turn, value.endTurn) } : {}) });
+  };
+  const probe = { turnActivation: value } as Annotation;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {Array.from({ length: maxTurn }, (_, i) => i + 1).map((turn) => {
+        const on = isAnnotationActiveOnTurn(probe, turn);
+        const starts = doesAnnotationTriggerOnTurn(probe, turn);
+        return (
+          <button
+            key={turn}
+            type="button"
+            onClick={() => pick(turn)}
+            aria-pressed={on}
+            aria-label={`${turnLabel} ${turn}`}
+            className={`w-8 h-9 font-display text-lg leading-none ${on ? 'text-[#fff3d8]' : 'text-slate-300 hover:bg-slate-700'}`}
+            style={{
+              clipPath: 'polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%)',
+              background: starts ? '#9c3325' : on ? '#bb6a4c' : 'color-mix(in srgb, var(--color-slate-800) 70%, transparent)',
+            }}
+          >
+            {turn}
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
+function Choice<T extends string>({ label, value, onChange, options }: {
+  label: string;
+  value: T;
+  onChange: (value: T) => void;
+  options: { id: T; label: string; color: string }[];
+}) {
+  return (
+    <fieldset>
+      <legend className="text-sm font-bold text-slate-300 mb-1">{label}</legend>
+      <div className="grid gap-0.5">
+        {options.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            aria-pressed={o.id === value}
+            onClick={() => onChange(o.id)}
+            className={`flex items-center gap-2 px-2 py-1 text-sm text-left rounded-sm ${
+              o.id === value ? 'bg-sky-950 font-bold ring-1 ring-sky-500' : 'text-slate-300 hover:bg-slate-800/60'
+            }`}
+          >
+            <span className="w-2.5 h-2.5 rotate-45 border border-slate-500" style={{ background: o.id === value ? o.color : 'transparent' }} />
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 export const EventFormModal: React.FC<EventFormModalProps> = ({
+  maxTurn,
+  preset,
+  places,
   hex,
   annotations,
   allAnnotations,
@@ -693,13 +770,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
                 className="bg-slate-950/75 border border-slate-800 p-3 rounded-lg flex justify-between items-start gap-3"
               >
                 <div className="flex items-start gap-3 min-w-0">
-                  <span
-                    className={`w-7 h-7 mt-0.5 rounded-md shrink-0 flex items-center justify-center text-sm ${
-                      ANNOTATION_CATEGORY_STYLES[ann.category].color
-                    }`}
-                  >
-                    {ANNOTATION_CATEGORY_STYLES[ann.category].icon}
-                  </span>
+                  <CategorySeal category={ann.category} className="!w-9 !h-9" />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-sm font-semibold text-slate-100">
@@ -824,6 +895,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
     <Modal
       title={dialogTitle}
       hideTitle
+      widthClass={mode === 'list' ? 'max-w-xl' : 'max-w-4xl'}
       onClose={onClose}
       closeOnBackdrop={mode === 'list'}
       onEscape={() => {
@@ -844,6 +916,9 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
           isEditing={mode === 'edit'}
           allAnnotations={allAnnotations}
           turnLabel={turnLabel}
+          maxTurn={maxTurn}
+          preset={preset}
+          places={places}
           onSubmit={handleSaveAndCloseForm}
           onCancel={handleCancelForm}
           onCreateFollowUp={readOnly ? undefined : onCreateFollowUp}

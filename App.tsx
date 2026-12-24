@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import ImageSetup, { SetupConfigPayload } from './components/ImageSetup';
 import EncounterPanel from './components/EncounterPanel';
 import MapEditor from './components/MapEditor';
@@ -12,24 +12,15 @@ import {
   WorkspaceUIState,
   WorkspaceUIStatePatch,
 } from './types';
-import { LanguageMenu, RoomButton, SessionDialog } from './components/session';
+import { LanguageMenu, SessionDialog } from './components/session';
+import { CampaignIndex, IndexCounts } from './components/CampaignIndex';
+import { TableView } from './components/TableView';
 import { loadStoredLocale, setLocale, t } from './i18n';
-import { generateHexGrid, hydrateMapData } from './services/mapService';
+import { generateHexGrid, getCoordinationAlerts, hydrateMapData } from './services/mapService';
 import { newAdventureId } from './services/hexCore';
 import { mergeUiState } from './services/uiState';
 import { gmFetch, gmUrl } from './services/sessionClient';
-import {
-  BotIcon,
-  BookOpenIcon,
-  CalendarClockIcon,
-  ExportIcon,
-  KeyboardIcon,
-  LogoIcon,
-  MapWorkspaceIcon,
-  PackageIcon,
-  SavedIcon,
-  SaveErrorIcon,
-} from './components/icons';
+import { AddIcon, BotIcon, KeyboardIcon, SavedIcon, SaveErrorIcon } from './components/icons';
 import {
   ConfirmDialog,
   ConfirmRequest,
@@ -67,15 +58,6 @@ const mapSignature = (m: MapData | null) =>
   m
     ? JSON.stringify([m.adventureId, m.name, m.annotations, m.regions, m.characters, m.timeline, m.config, m.items, m.itemTags, m.rules, m.ruleCategories, m.chapters, m.storySummary, m.encounters?.map(e=>[e.id,e.name,e.anchorHexId,e.unlockTurn,e.map.annotations,e.map.hexes.length]), m.hexes.length, m.image.length])
     : 'none';
-
-// Labels are English source strings, translated at render time with t().
-const NAV_ITEMS: { view: View; label: string; icon: React.ReactNode }[] = [
-  { view: View.Editor, label: 'Map', icon: <MapWorkspaceIcon /> },
-  { view: View.Timeline, label: 'Timeline', icon: <CalendarClockIcon /> },
-  { view: View.Story, label: 'Story', icon: <BookOpenIcon /> },
-  { view: View.Compendium, label: 'Compendium', icon: <PackageIcon /> },
-  { view: View.Export, label: 'Export', icon: <ExportIcon /> },
-];
 
 const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onDeviceLocaleChange }) => {
   const [mapData, setMapData] = useState<MapData | null>(null);
@@ -308,8 +290,7 @@ const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onD
   // ---------------------------------------------------------------------------
   // Game session (room code, players)
   // ---------------------------------------------------------------------------
-  const openSession = useCallback(async () => {
-    setIsSessionOpen(true);
+  const loadSession = useCallback(async () => {
     try {
       const res = await gmFetch('/api/session');
       const body = (await res.json()) as SessionInfo & { gmKey?: string };
@@ -319,6 +300,12 @@ const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onD
       // Keep the last known session
     }
   }, []);
+  // The table tools need the Game Master key from the start, not only after opening the room dialog.
+  useEffect(() => void loadSession(), [loadSession]);
+  const openSession = useCallback(() => {
+    setIsSessionOpen(true);
+    void loadSession();
+  }, [loadSession]);
 
   const rotateRoomCode = useCallback(() => {
     setConfirmRequest({
@@ -463,6 +450,19 @@ const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onD
   }, []);
 
   const agentActive = lastAgentActivityAt !== null && now - lastAgentActivityAt < AGENT_ACTIVE_WINDOW_MS;
+  const counts = useMemo<IndexCounts | null>(
+    () =>
+      mapData && {
+        events: mapData.annotations.length,
+        alerts: getCoordinationAlerts(mapData).length,
+        cast: mapData.characters?.length ?? 0,
+        chapters: mapData.chapters?.length ?? 0,
+        items: mapData.items?.length ?? 0,
+        rules: mapData.rules?.length ?? 0,
+        phases: mapData.timeline?.milestones.length ?? 0,
+      },
+    [mapData]
+  );
   const isWorkspaceView = view === View.Editor || view === View.Timeline || view === View.Story;
 
   const setupScreen = (
@@ -474,121 +474,113 @@ const App: React.FC<{ onDeviceLocaleChange: (locale: string) => void }> = ({ onD
     />
   );
 
+  const indexFooter = (
+    <>
+      {agentActive && (
+        <span
+          className="grid place-items-center w-7 h-8 text-violet-200"
+          title={t('An AI agent is working on this workspace through MCP. Its changes appear here live.')}
+        >
+          <BotIcon className="w-5 h-5" />
+          <span className="sr-only">{t('Agent active')}</span>
+        </span>
+      )}
+      {mapData && saveStatus.state === 'saved' && (
+        <span
+          className="hidden lg:grid place-items-center w-7 h-8 text-emerald-400"
+          title={t('Autosaved in this browser at {time}', { time: saveStatus.at.toLocaleTimeString() })}
+        >
+          <SavedIcon className="w-5 h-5" />
+          <span className="sr-only">{t('Saved')}</span>
+        </span>
+      )}
+      {mapData && saveStatus.state === 'error' && (
+        <button
+          type="button"
+          onClick={() => navigate(View.Export)}
+          className="flex items-center gap-1.5 px-2 py-1 text-xs font-bold text-amber-200 bg-amber-950 rounded-md"
+          title={t('This map is too large for browser storage. Export a JSON copy to keep your work.')}
+        >
+          <SaveErrorIcon className="w-4 h-4" /> {t('Not saved locally')}
+        </button>
+      )}
+      <LanguageMenu value={uiState.locale} onChange={(pref) => void changeLocale(pref)} />
+      <button
+        type="button"
+        onClick={() => setIsShortcutsOpen(true)}
+        aria-label={t('Keyboard shortcuts')}
+        title={t('Keyboard shortcuts (?)')}
+        className="p-1.5 text-slate-300 hover:text-white"
+      >
+        <KeyboardIcon className="w-5 h-5" />
+      </button>
+      {view !== View.Setup && (
+        <button type="button" onClick={requestNewMap} className="btn btn-quiet whitespace-nowrap lg:w-full justify-center group-data-collapsed/foot:!px-0" title={t('New map')}>
+          <AddIcon /> <span className="group-data-collapsed/foot:sr-only">{t('New map')}</span>
+        </button>
+      )}
+    </>
+  );
+
   return (
-    <div className="min-h-screen bg-[#0b1120] text-slate-100 flex flex-col">
-      <header className="w-full max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3">
-        <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
-          <LogoIcon />
-          <span className="text-lg font-bold tracking-tight text-white font-display">Hex Map Creator</span>
-        </div>
-
-        <nav aria-label={t('Workspaces')} className="order-3 lg:order-none w-full lg:w-auto overflow-x-auto">
-          <ul className="flex items-center gap-1 p-1 bg-slate-900/80 border border-slate-800 rounded-xl w-max">
-            {NAV_ITEMS.map((item) => {
-              const active = view === item.view;
-              return (
-                <li key={item.view}>
-                  <button
-                    type="button"
-                    onClick={() => navigate(item.view)}
-                    disabled={!mapData}
-                    aria-current={active ? 'page' : undefined}
-                    title={!mapData ? t('Create or open a map first') : undefined}
-                    className={`flex items-center gap-2 px-3 py-1.5 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap disabled:opacity-35 disabled:cursor-not-allowed ${
-                      active ? 'bg-sky-600 text-white' : 'text-slate-300 hover:text-white hover:bg-slate-800'
-                    }`}
-                  >
-                    {item.icon}
-                    {t(item.label)}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <RoomButton session={session} onClick={openSession} />
-          {agentActive && (
-            <span
-              className="hidden md:flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-violet-200 bg-violet-950/60 border border-violet-700/60 rounded-full"
-              title={t('An AI agent is working on this workspace through MCP. Its changes appear here live.')}
-            >
-              <BotIcon className="w-3.5 h-3.5" /> <span className="sr-only 2xl:not-sr-only">{t('Agent active')}</span></span>
-          )}
-          {mapData && saveStatus.state === 'saved' && (
-            <span
-              className="hidden md:flex items-center gap-1.5 text-xs text-slate-400"
-              title={t('Autosaved in this browser at {time}', { time: saveStatus.at.toLocaleTimeString() })}
-            >
-              <SavedIcon className="w-4 h-4 text-emerald-400" /> <span className="sr-only 2xl:not-sr-only">{t('Saved')}</span></span>
-          )}
-          {mapData && saveStatus.state === 'error' && (
-            <button
-              type="button"
-              onClick={() => navigate(View.Export)}
-              className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-amber-200 bg-amber-950/60 border border-amber-700/60 rounded-full"
-              title={t('This map is too large for browser storage. Export a JSON copy to keep your work.')}
-            >
-              <SaveErrorIcon className="w-4 h-4" /> {t('Not saved locally')}</button>
-          )}
-          <LanguageMenu value={uiState.locale} onChange={(pref) => void changeLocale(pref)} />
-          <button
-            type="button"
-            onClick={() => setIsShortcutsOpen(true)}
-            aria-label={t('Keyboard shortcuts')}
-            title={t('Keyboard shortcuts (?)')}
-            className="p-2 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg"
-          >
-            <KeyboardIcon />
-          </button>
-          {view !== View.Setup && (
-            <button
-              type="button"
-              onClick={requestNewMap}
-              className="px-3.5 py-2 text-sm font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors whitespace-nowrap"
-            >
-              {t('New map')}</button>
-          )}
-        </div>
-      </header>
-
-      {mapData && view === View.Editor && !uiState.layers.previewPlayerView && <EncounterPanel map={mapData} ui={uiState}
-        onMap={setMapData} onUI={patchUi} report={(message)=>notify(message,{tone:'warning'})}/>}
-      <main className="w-full flex-grow flex items-start justify-center">
-        {!mapData || view === View.Setup ? (
-          setupScreen
-        ) : view === View.Compendium ? (
-          <CompendiumWorkspace
-            mapData={mapData}
-            setMapData={setMapData}
-            tab={uiState.compendiumTab}
-            filters={uiState.compendiumFilters}
-            onUiChange={patchUi}
-            onOpenCharacter={() => patchUi({ view: View.Story, storyMode: 'cast' })}
-            onOpenChapter={(id) => patchUi({ view: View.Story, storyMode: 'chapters', focusedChapterId: id })}
-            onConfirm={setConfirmRequest}
-            notify={notify}
-          />
-        ) : view === View.Export ? (
-          <ExportView mapData={mapData} gmKey={gmKey} onBackToEditor={() => navigate(View.Editor)} />
-        ) : isWorkspaceView ? (
-          <MapEditor
-            mapData={mapData}
-            setMapData={setMapData}
-            ui={uiState}
-            onUiChange={patchUi}
-            onNavigate={navigate}
-            notify={notify}
-            history={history}
-            onUndo={handleUndo}
-            onRedo={handleRedo}
-            onConfirm={setConfirmRequest}
-          />
-        ) : (
-          setupScreen
+    <div className="min-h-screen lg:h-screen text-slate-100 flex flex-col lg:flex-row lg:overflow-hidden">
+      <CampaignIndex
+        ui={uiState}
+        counts={counts}
+        hasMap={Boolean(mapData)}
+        session={session}
+        onGo={(patch) => (patch.view && patch.view !== View.Setup && !mapDataRef.current ? undefined : patchUi(patch))}
+        onOpenRoom={openSession}
+        footer={indexFooter}
+      />
+      <div className="flex-grow min-w-0 min-h-0 flex flex-col lg:overflow-y-auto">
+        {mapData && view === View.Editor && !uiState.layers.previewPlayerView && (
+          <EncounterPanel map={mapData} ui={uiState} onMap={setMapData} onUI={patchUi} report={(message) => notify(message, { tone: 'warning' })} />
         )}
-      </main>
+        <main className="w-full flex-grow min-h-0 flex items-start justify-center">
+          {!mapData || view === View.Setup ? (
+            setupScreen
+          ) : view === View.Compendium ? (
+            <CompendiumWorkspace
+              mapData={mapData}
+              setMapData={setMapData}
+              tab={uiState.compendiumTab}
+              filters={uiState.compendiumFilters}
+              onUiChange={patchUi}
+              onOpenCharacter={() => patchUi({ view: View.Story, storyMode: 'cast' })}
+              onOpenChapter={(id) => patchUi({ view: View.Story, storyMode: 'chapters', focusedChapterId: id })}
+              onConfirm={setConfirmRequest}
+              notify={notify}
+            />
+          ) : view === View.Table ? (
+            <TableView
+              mapData={mapData}
+              session={session}
+              gmKey={gmKey}
+              onRotate={rotateRoomCode}
+              onRemovePlayer={(id) => void removePlayer(id)}
+              onPreview={() => patchUi({ view: View.Editor, layers: { previewPlayerView: true } })}
+            />
+          ) : view === View.Export ? (
+            <ExportView mapData={mapData} onBackToEditor={() => navigate(View.Editor)} />
+          ) : isWorkspaceView ? (
+            <MapEditor
+              mapData={mapData}
+              setMapData={setMapData}
+              ui={uiState}
+              onUiChange={patchUi}
+              onNavigate={navigate}
+              notify={notify}
+              history={history}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              onConfirm={setConfirmRequest}
+            />
+          ) : (
+            setupScreen
+          )}
+        </main>
+      </div>
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
       {confirmRequest && (

@@ -18,11 +18,11 @@ export default function PlayPair({gmKey}:{gmKey:string|null}) {
     }catch(error){setStatus(error instanceof Error?error.message:'No se pudo generar el código.');}
     finally{setPending(false);}
   }
-  return <section className="space-y-2 rounded-xl border border-emerald-900 bg-slate-950/60 p-4 text-slate-200" aria-label="Dirigir partida de PyRats">
-    <h3 className="font-semibold text-emerald-200">Dirigir partida de PyRats</h3>
+  return <section className="panel space-y-3 p-6 text-slate-200" aria-label="Dirigir partida de PyRats">
+    <h3 className="font-display font-normal text-2xl leading-7 text-slate-50">Dirigir partida de PyRats</h3>
     <p className="text-sm">Vincula el modo máster de PyRats a la partida activa. Este código permite dirigir; no lo compartas con los jugadores.</p>
     <button type="button" disabled={!gmKey||pending} onClick={pair}
-      className="rounded-lg bg-emerald-800 px-3 py-1.5 disabled:opacity-50">{pending?'Vinculando…':'Generar código de partida'}</button>
+      className="btn btn-primary">{pending?'Vinculando…':'Generar código de partida'}</button>
     {key && <input aria-label="Código de dirección de PyRats" readOnly value={key} onFocus={e=>e.currentTarget.select()}
       className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100" />}
     <p className="text-sm" role="status">{status}</p>

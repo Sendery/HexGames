@@ -5,6 +5,31 @@ import type { Dictionary } from './index';
  * `npm run i18n:check` lists any key the code uses that is missing here.
  */
 export const es: Dictionary = {
+  // Índice, tapiz y mesa de juego
+  'Play scenes': 'Ver escenas',
+  'Write scenes': 'Escribir escenas',
+  'Game table': 'Mesa de juego',
+  'Expand the index': 'Desplegar el índice',
+  'Collapse the index': 'Plegar el índice',
+  'Portrait, voice, sheet and inventory of everyone who speaks in your story.': 'Retrato, voz, ficha e inventario de quienes hablan en tu historia.',
+  'Voice: {name}': 'Voz: {name}',
+  'No character sheet yet. Add stats.': 'Aún sin ficha. Añade características.',
+  'Place': 'Lugar',
+  'Place an event here': 'Coloca un evento aquí',
+  'Add event: {category}': 'Añadir evento: {category}',
+  'Click to hide': 'Clic para ocultar',
+  'Click to show': 'Clic para mostrar',
+  'Merge ({n})': 'Unión ({n})',
+  'Decision ({n})': 'Decisión ({n})',
+  'Add event to {thread}, {turn}': 'Añadir evento a {thread}, {turn}',
+  'Threads merge here': 'Aquí se unen varios hilos',
+  '1 event': '1 evento',
+  '{n} events': '{n} eventos',
+  'Click an event to edit it, or an empty place in a band to add one there. Hover an event to see where it comes from and where it leads.': 'Haz clic en un evento para editarlo, o en un hueco de una banda para añadir uno ahí. Pasa el ratón por un evento para ver de dónde viene y adónde lleva.',
+  'Players, projector and the PyRats app, for when the game is on.': 'Jugadores, proyector y la app PyRats, para cuando estéis jugando.',
+  'Grid': 'Rejilla',
+  'Coords': 'Coord.',
+  'Die': 'Dado',
   // ---------------------------------------------------------------- dynamic keys (t(variable))
   // Workspaces
   Map: 'Mapa',

@@ -78,7 +78,7 @@ export const Modal: React.FC<ModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 bg-black/70 backdrop-blur-xs flex items-center justify-center z-50 p-4"
+      className="fixed inset-0 bg-[#0b0704]/75 flex items-center justify-center z-50 p-4"
       onMouseDown={(e) => {
         if (closeOnBackdrop && e.target === e.currentTarget) onClose();
       }}
@@ -89,9 +89,9 @@ export const Modal: React.FC<ModalProps> = ({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`bg-slate-900 rounded-xl p-6 w-full ${widthClass} max-h-[90vh] overflow-y-auto border border-slate-700 shadow-2xl focus:outline-none`}
+        className={`paper sheet lay-down p-8 w-full ${widthClass} max-h-[94vh] overflow-y-auto focus:outline-none`}
       >
-        <h2 id={titleId} className={hideTitle ? 'sr-only' : 'text-lg font-bold text-white mb-4'}>
+        <h2 id={titleId} className={hideTitle ? 'sr-only' : 'text-3xl leading-8 text-white mb-4'}>
           {title}
         </h2>
         {children}
@@ -122,7 +122,7 @@ export const ConfirmDialog: React.FC<{ request: ConfirmRequest; onClose: () => v
       <button
         type="button"
         onClick={onClose}
-        className="px-4 py-2 text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-lg"
+        className="btn btn-quiet"
       >
         {t('Cancel')}</button>
       <button
@@ -132,9 +132,7 @@ export const ConfirmDialog: React.FC<{ request: ConfirmRequest; onClose: () => v
           request.onConfirm();
           onClose();
         }}
-        className={`px-4 py-2 text-sm font-semibold text-white rounded-lg ${
-          request.tone === 'danger' ? 'bg-rose-600 hover:bg-rose-500' : 'bg-sky-600 hover:bg-sky-500'
-        }`}
+        className={`btn ${request.tone === 'danger' ? 'btn-danger' : 'btn-primary'}`}
       >
         {request.confirmLabel}
       </button>
@@ -161,7 +159,7 @@ export interface Toast {
 export type Notify = (message: string, options?: Omit<Toast, 'id' | 'message'>) => void;
 
 const TOAST_TONE: Record<NonNullable<Toast['tone']>, string> = {
-  info: 'border-slate-700',
+  info: 'border-sky-600',
   success: 'border-emerald-600/70',
   warning: 'border-amber-500/70',
   agent: 'border-violet-500/70',
@@ -179,9 +177,9 @@ export const ToastStack: React.FC<{ toasts: Toast[]; onDismiss: (id: number) => 
     {toasts.map((toast) => (
       <div
         key={toast.id}
-        className={`pointer-events-auto flex items-center gap-4 pl-4 pr-2 py-2 bg-slate-900/95 backdrop-blur-sm border ${
+        className={`pointer-events-auto paper lay-down flex items-center gap-4 pl-4 pr-2 py-2.5 border-l-4 ${
           TOAST_TONE[toast.tone ?? 'info']
-        } rounded-lg shadow-xl text-sm text-slate-100`}
+        } shadow-xl text-sm`}
       >
         {toast.tone === 'agent' && (
           <span className="text-xs font-semibold text-violet-300 uppercase tracking-wide">{t('Agent')}</span>
@@ -249,7 +247,7 @@ export function Tabs<T extends string>({
     <div
       role="tablist"
       aria-label={label}
-      className={`${stretch ? 'flex' : 'inline-flex'} items-center gap-1 p-1 bg-slate-950/80 border border-slate-800 rounded-lg`}
+      className={`${stretch ? 'flex' : 'inline-flex'} items-end gap-1 border-b-2 border-slate-700`}
     >
       {items.map((item, idx) => {
         const selected = item.id === value;
@@ -265,9 +263,9 @@ export function Tabs<T extends string>({
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(item.id)}
             onKeyDown={(e) => onKeyDown(e, idx)}
-            className={`${stretch ? 'flex-1' : ''} flex items-center justify-center gap-1.5 rounded-md font-semibold transition-colors whitespace-nowrap ${
+            className={`${stretch ? 'flex-1' : ''} flex items-center justify-center gap-1.5 -mb-0.5 border-b-2 font-bold transition-colors whitespace-nowrap ${
               size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3 py-1.5 text-sm'
-            } ${selected ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-100'}`}
+            } ${selected ? 'border-sky-400 text-sky-200' : 'border-transparent text-slate-400 hover:text-slate-100'}`}
           >
             {item.label}
             {item.badge}

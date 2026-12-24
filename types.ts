@@ -8,6 +8,7 @@ export enum View {
   Timeline = 'timeline',
   Story = 'story',
   Compendium = 'compendium', // Items and Rules
+  Table = 'table', // Running the game: room, players, projector, companion app
   Export = 'export',
 }
 

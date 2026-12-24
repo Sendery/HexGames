@@ -1,7 +1,4 @@
 import React, { useRef, useEffect, useState } from 'react';
-import AdventureQr from './AdventureQr';
-import ProjectionControl from './ProjectionControl';
-import PlayPair from './PlayPair';
 import { AnnotationCategory, MapData } from '../types';
 import {
   downloadCsvSchedule,
@@ -41,11 +38,10 @@ const downloadMarkdown = (markdown: string, filename: string) => {
 
 interface ExportViewProps {
   mapData: MapData;
-  gmKey: string | null;
   onBackToEditor: () => void;
 }
 
-const ExportView: React.FC<ExportViewProps> = ({ mapData, gmKey, onBackToEditor }) => {
+const ExportView: React.FC<ExportViewProps> = ({ mapData, onBackToEditor }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [filename, setFilename] = useState<string>(() =>
     sanitizeFilename(mapData.name || 'hex-map')
@@ -160,9 +156,9 @@ const ExportView: React.FC<ExportViewProps> = ({ mapData, gmKey, onBackToEditor 
   };
 
   return (
-    <div className="w-full max-w-6xl mx-auto px-4 pb-8">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <section className="lg:col-span-7 bg-slate-900/80 border border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-4">
+    <div className="w-full max-w-[1320px] mx-auto p-4 lg:p-5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <section className="lg:col-span-7 panel p-6 flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between gap-4">
             <div>
               <h2 className="text-xl font-bold text-white">{t('Export preview')}</h2>
@@ -174,7 +170,7 @@ const ExportView: React.FC<ExportViewProps> = ({ mapData, gmKey, onBackToEditor 
           </div>
 
           <div className="flex-grow flex items-center justify-center bg-slate-950/70 border border-slate-800 rounded-lg p-4 min-h-[320px]">
-            <canvas ref={canvasRef} className="rounded-md max-w-full shadow-lg" />
+            <canvas ref={canvasRef} className="rounded-md max-w-full !h-auto shadow-lg" />
           </div>
 
           <div className="flex items-center justify-between text-xs text-slate-400 font-mono tabular-nums">
@@ -195,7 +191,7 @@ const ExportView: React.FC<ExportViewProps> = ({ mapData, gmKey, onBackToEditor 
           </div>
         </section>
 
-        <section className="lg:col-span-5 bg-slate-900/80 border border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-6">
+        <section className="lg:col-span-5 paper sheet p-8 flex flex-col justify-between gap-6">
           <div className="space-y-5">
             <div>
               <label htmlFor="export-filename" className="block text-xs font-medium text-slate-400 mb-1.5">
@@ -306,18 +302,15 @@ const ExportView: React.FC<ExportViewProps> = ({ mapData, gmKey, onBackToEditor 
             </div>
           </div>
 
-          <AdventureQr mapData={mapData} gmKey={gmKey} />
-          <ProjectionControl mapData={mapData} gmKey={gmKey} />
-          <PlayPair gmKey={gmKey} />
           <div className="space-y-2.5 pt-4 border-t border-slate-800">
             <button
               type="button"
               onClick={handleDownloadPng}
               className="w-full py-2.5 px-4 bg-sky-600 hover:bg-sky-500 text-white rounded-xl transition-colors flex items-center justify-between gap-3"
             >
-              <span className="flex items-center gap-2.5 font-semibold text-sm">
+              <span className="flex items-center gap-2.5 font-semibold text-sm text-left">
                 <FileImageIcon className="w-4 h-4" /> {t('Download High-Res .png')}</span>
-              <span className="text-xs font-mono text-sky-100">{baseName}.png</span>
+              <span className="text-xs font-mono text-[#fbe7b6] text-right">{baseName}.png</span>
             </button>
 
             <button
@@ -325,9 +318,9 @@ const ExportView: React.FC<ExportViewProps> = ({ mapData, gmKey, onBackToEditor 
               onClick={handleDownloadJson}
               className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl transition-colors flex items-center justify-between gap-3"
             >
-              <span className="flex items-center gap-2.5 font-semibold text-sm">
+              <span className="flex items-center gap-2.5 font-semibold text-sm text-left">
                 <FileJsonIcon className="w-4 h-4" /> {t('Save Project .json')}</span>
-              <span className="text-xs font-mono text-emerald-100">{baseName}.json</span>
+              <span className="text-xs font-mono text-[#e4edcf] text-right">{baseName}.json</span>
             </button>
 
             <button
@@ -335,9 +328,9 @@ const ExportView: React.FC<ExportViewProps> = ({ mapData, gmKey, onBackToEditor 
               onClick={handleDownloadLegend}
               className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 rounded-xl transition-colors flex items-center justify-between gap-3"
             >
-              <span className="flex items-center gap-2.5 font-semibold text-sm">
+              <span className="flex items-center gap-2.5 font-semibold text-sm text-left">
                 <FileTextIcon className="w-4 h-4 text-slate-300" /> {t('Export Campaign Legend .md')}</span>
-              <span className="text-xs font-mono text-slate-400">{baseName}-legend.md</span>
+              <span className="text-xs font-mono text-slate-400 text-right">{baseName}-legend.md</span>
             </button>
 
             <button
@@ -345,9 +338,9 @@ const ExportView: React.FC<ExportViewProps> = ({ mapData, gmKey, onBackToEditor 
               onClick={handleDownloadCsv}
               className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 rounded-xl transition-colors flex items-center justify-between gap-3"
             >
-              <span className="flex items-center gap-2.5 font-semibold text-sm">
+              <span className="flex items-center gap-2.5 font-semibold text-sm text-left">
                 <TableIcon className="w-4 h-4 text-slate-300" /> {t('Export Event Schedule .csv')}</span>
-              <span className="text-xs font-mono text-slate-400">{baseName}-schedule.csv</span>
+              <span className="text-xs font-mono text-slate-400 text-right">{baseName}-schedule.csv</span>
             </button>
 
             <button
@@ -355,9 +348,9 @@ const ExportView: React.FC<ExportViewProps> = ({ mapData, gmKey, onBackToEditor 
               onClick={handleDownloadDialogues}
               className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 rounded-xl transition-colors flex items-center justify-between gap-3"
             >
-              <span className="flex items-center gap-2.5 font-semibold text-sm">
+              <span className="flex items-center gap-2.5 font-semibold text-sm text-left">
                 <MessageSquareIcon className="w-4 h-4 text-violet-400" /> {t('Export Cast & Dialogues .md')}</span>
-              <span className="text-xs font-mono text-slate-400">{baseName}-dialogues.md</span>
+              <span className="text-xs font-mono text-slate-400 text-right">{baseName}-dialogues.md</span>
             </button>
 
             <button
@@ -365,10 +358,10 @@ const ExportView: React.FC<ExportViewProps> = ({ mapData, gmKey, onBackToEditor 
               onClick={() => downloadMarkdown(generateStoryMarkdown(mapData), `${baseName}-story.md`)}
               className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 rounded-xl transition-colors flex items-center justify-between gap-3"
             >
-              <span className="flex items-center gap-2.5 font-semibold text-sm">
+              <span className="flex items-center gap-2.5 font-semibold text-sm text-left">
                 <BookMarkedIcon className="w-4 h-4 text-sky-300" /> {t('Export Story chapters .md')}
               </span>
-              <span className="text-xs font-mono text-slate-400">{baseName}-story.md</span>
+              <span className="text-xs font-mono text-slate-400 text-right">{baseName}-story.md</span>
             </button>
 
             <button
@@ -376,10 +369,10 @@ const ExportView: React.FC<ExportViewProps> = ({ mapData, gmKey, onBackToEditor 
               onClick={() => downloadMarkdown(generateCompendiumMarkdown(mapData), `${baseName}-compendium.md`)}
               className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 rounded-xl transition-colors flex items-center justify-between gap-3"
             >
-              <span className="flex items-center gap-2.5 font-semibold text-sm">
+              <span className="flex items-center gap-2.5 font-semibold text-sm text-left">
                 <PackageIcon className="w-4 h-4 text-amber-300" /> {t('Export Compendium .md')}
               </span>
-              <span className="text-xs font-mono text-slate-400">{baseName}-compendium.md</span>
+              <span className="text-xs font-mono text-slate-400 text-right">{baseName}-compendium.md</span>
             </button>
           </div>
         </section>

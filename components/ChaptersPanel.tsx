@@ -114,7 +114,7 @@ export const ChaptersPanel: React.FC<ChaptersPanelProps> = ({
   return (
     <div className="h-full flex flex-col lg:flex-row min-h-0">
       {/* Tree */}
-      <aside className="w-full lg:w-72 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-800 bg-slate-950/60 p-3 flex flex-col gap-2 overflow-y-auto">
+      <aside className="w-full lg:w-72 shrink-0 border-t border-slate-800 bg-slate-950/45 p-3 pl-4 flex flex-col gap-2 overflow-y-auto">
         <button
           type="button"
           onClick={() => onFocusChapter(null)}
@@ -176,7 +176,7 @@ export const ChaptersPanel: React.FC<ChaptersPanelProps> = ({
       </aside>
 
       {/* Editor */}
-      <div className="flex-grow min-w-0 overflow-y-auto p-5">
+      <div className="flex-grow min-w-0 overflow-y-auto p-4 lg:p-6 border-t border-slate-800">
         {selected ? (
           <ChapterEditor
             key={selected.chapter.id}
@@ -327,12 +327,12 @@ const ChapterEditor: React.FC<{
   const words = draft.split(/\s+/).filter(Boolean).length;
 
   return (
-    <div className="max-w-3xl space-y-4">
+    <div className="paper sheet max-w-4xl mx-auto min-h-full px-8 py-9 lg:px-16 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-baseline gap-2 min-w-0 flex-grow">
-          {number && <span className="font-mono text-sm text-sky-400 tabular-nums">{number}</span>}
+          {number && <span className="font-display text-4xl text-rose-400">{number}</span>}
           {isSummary ? (
-            <h3 className="text-xl font-bold text-white">{title}</h3>
+            <h2 className="text-4xl leading-10">{title}</h2>
           ) : (
             <input
               value={titleDraft}
@@ -341,7 +341,7 @@ const ChapterEditor: React.FC<{
               onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
               aria-label={t('Chapter title')}
               maxLength={160}
-              className="flex-grow min-w-0 bg-transparent text-xl font-bold text-white border-b border-transparent hover:border-slate-700 focus:border-sky-500 focus:outline-none"
+              className="flex-grow min-w-0 bg-transparent !shadow-none font-display text-4xl leading-10 text-white border-b border-transparent hover:border-slate-700 focus:border-sky-500 focus:outline-none"
             />
           )}
         </div>
@@ -378,7 +378,7 @@ const ChapterEditor: React.FC<{
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div role="tablist" aria-label={t('Chapter view')} className="inline-flex p-0.5 bg-slate-950/80 border border-slate-800 rounded-lg">
           {(['read', 'write'] as const).map((m) => (
             <button
@@ -424,7 +424,7 @@ const ChapterEditor: React.FC<{
             rows={18}
             maxLength={50_000}
             placeholder={isSummary ? t('What is this story about? Who are the main characters, what is at stake?') : t('Write the chapter…')}
-            className="w-full px-3.5 py-3 text-[15px] leading-relaxed bg-slate-950 border border-slate-800 rounded-lg text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500 font-serif"
+            className="w-full px-3.5 py-3 text-lg leading-7 bg-slate-950 border border-slate-800 rounded-lg text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500 font-serif"
           />
           <p className="text-xs text-slate-500">
             {t('Links look like @[name](kind:id) while writing and become buttons in Read mode.')}
@@ -451,13 +451,13 @@ const ChapterReader: React.FC<{
     );
   }
   return (
-    <div className="px-4 py-3.5 bg-slate-950/60 border border-slate-800 rounded-lg text-[15px] leading-relaxed text-slate-100 whitespace-pre-wrap font-serif">
+    <div className="chapter-text max-w-[38rem] pt-2 text-xl leading-8 whitespace-pre-wrap font-serif">
       {parseChapterContent(content).map((seg, i) => {
         if (seg.type === 'text') return <React.Fragment key={i}>{seg.text}</React.Fragment>;
         const current = resolveMention(mapData, seg.kind, seg.id);
         if (current === null) {
           return (
-            <span key={i} title={t('This link points to something that was deleted.')} className="px-1 rounded border border-rose-800/70 bg-rose-950/40 text-rose-200 line-through font-sans text-[13px]">
+            <span key={i} title={t('This link points to something that was deleted.')} className="px-1 rounded border border-rose-800/70 bg-rose-950/40 text-rose-200 line-through font-serif">
               {seg.label}
             </span>
           );
@@ -468,7 +468,7 @@ const ChapterReader: React.FC<{
             type="button"
             onClick={() => onOpenMention(seg.kind, seg.id)}
             title={`${t(KIND_LABEL[seg.kind])}: ${current}`}
-            className={`inline px-1.5 py-px rounded border font-sans text-[13px] font-medium hover:brightness-125 ${KIND_TONE[seg.kind]}`}
+            className={`inline px-1.5 py-px rounded border font-serif font-medium hover:brightness-125 ${KIND_TONE[seg.kind]}`}
           >
             {seg.label}
           </button>
@@ -528,7 +528,7 @@ const MentionPicker: React.FC<{
               className="w-full text-left px-3 py-1.5 text-sm text-slate-200 hover:bg-slate-800 flex items-center justify-between gap-2"
             >
               <span className="truncate">{o.label}</span>
-              <span className={`shrink-0 px-1.5 py-px text-[10px] rounded border ${KIND_TONE[o.kind]}`}>{t(KIND_LABEL[o.kind])}</span>
+              <span className={`shrink-0 px-1.5 py-px text-xs rounded border ${KIND_TONE[o.kind]}`}>{t(KIND_LABEL[o.kind])}</span>
             </button>
           </li>
         ))}

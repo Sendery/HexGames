@@ -57,7 +57,7 @@ a lost MCP reply. Read the current game before deciding whether another action i
   - `services/storyChapters.ts`: Story › Chapters tree (`buildChapterTree`, `createChapter`, `moveChapter`, `deleteChapter`), links written as `@[label](kind:id)` (`parseChapterContent`, `resolveMention`, `findBrokenMentions`) and `generateStoryMarkdown`. Chapter text is plain text and is never rendered as HTML.
   - `data/starterRules.ts`: the starter rule book, added only on request (`load_starter_rules`, **Load starter rules**).
   - `services/playerView.ts`: what players may see (`isEventVisibleToPlayers`, `filterMapForPlayers`, `buildPlayerTableState`), used by the player API, the player MCP, `get_player_view` and **Preview as player**.
-- **Shared UI state (`WorkspaceUIState` in `types.ts`)**: `view` (setup / editor = Map / timeline / story / compendium / export), Compendium tab and filters (`compendiumTab`, `compendiumFilters`), open chapter (`focusedChapterId`), turn filter, current turn, playback, focused hex/event, measurement, active tool, sidebar tab, timeline tab and filters, story mode / beat / line / auto-play, layers, event filters, open event dialog (`eventEditor`) and one-shot camera commands (`viewportCommand`, identified by a `nonce`).
+- **Shared UI state (`WorkspaceUIState` in `types.ts`)**: `view` (setup / editor = Map / timeline / story / compendium / table / export), Compendium tab and filters (`compendiumTab`, `compendiumFilters`), open chapter (`focusedChapterId`), turn filter, current turn, playback, focused hex/event, measurement, active tool, sidebar tab, timeline tab and filters, story mode / beat / line / auto-play, layers, event filters, open event dialog (`eventEditor`) and one-shot camera commands (`viewportCommand`, identified by a `nonce`).
 - **Workspace store (`server/workspaceStore.ts`)**: authoritative `mapData` + `uiState`, SSE broadcast, **shared undo/redo history** (browser and agents use the same stack; rapid browser syncs are coalesced), `lastAgentActivityAt` (drives the "Agent active" badge) and **turn playback** (the server advances `currentTurn` while `isPlaying`, so every screen moves together).
 - **Session store (`server/sessionStore.ts`)**: room code, players (token per seat) and the Game Master key (`HEXMAP_GM_KEY` or random, printed at startup).
 - **Root in the browser (`Root.tsx`)**: decides the seat: Game Master app (`App.tsx`), player app (`components/PlayerApp.tsx`) or join screen (`components/session.tsx`).
@@ -78,6 +78,7 @@ a lost MCP reply. Read the current game before deciding whether another action i
 | Timeline (workspace) | Schedule matrix, event manager, phases, alerts | `View.Timeline`; tabs `matrix` (Schedule), `manage` (Events), `milestones` (Phases), `alerts` |
 | Story (workspace) | Dialogue beats: Play, Edit, Cast, Chapters | `View.Story`; modes `player`, `editor`, `cast`, `chapters` |
 | Compendium (workspace) | Items and Rules of the game | `View.Compendium`; tabs `items`, `rules` |
+| Game table (workspace) | Used while playing: room code and players, projector effects, PyRats pairing and adventure QR | `View.Table` (`'table'`) |
 | Item | Equipment, consumable or artefact in the Compendium; can be carried | `GameItem`, `*_item` tools |
 | Rule | Entry of the rule book; **active** rules are in play and visible to players | `GameRule` (`isActive`), `*_rule` tools |
 | Chapter / scene | Part of the written story (scenes are sub-chapters) | `StoryChapter`, `*_chapter` tools |
@@ -106,12 +107,12 @@ a lost MCP reply. Read the current game before deciding whether another action i
 
 | UI area | Person's interaction | MCP tool / resource |
 | --- | --- | --- |
-| **Header** | Switch workspace (Map, Timeline, Story, Compendium, Export) | `navigate`, `set_workspace_view` |
-| Header | New map (with confirmation) | `reset_workspace` (undo with `undo`) |
+| **Index** (left column; top bar on narrow screens) | Open any workspace or section (Map, Timeline, Story, Compendium, Game table, Export) | `navigate`, `set_workspace_view` |
+| Index | New map (with confirmation) | `reset_workspace` (undo with `undo`) |
 | Header | Undo / Redo (sidebar buttons, Ctrl+Z / Ctrl+Shift+Z) | `undo`, `redo` |
-| Header | "Saved" / "Agent active" status | `get_workspace_state` (`history`, `version`) |
-| Header | Language selector (Game Master screens) | `set_language` (`auto`, `en`, `es`) → `uiState.locale` |
-| Header › room code | Game session: room code, invite link, players online | `get_session` |
+| Index | "Saved" / "Agent active" status | `get_workspace_state` (`history`, `version`) |
+| Index | Language selector (Game Master screens) | `set_language` (`auto`, `en`, `es`) → `uiState.locale` |
+| Index › room code, Game table | Game session: room code, invite link, players online | `get_session` |
 | Game session | Remove a player / New room code | `remove_player`, `rotate_room_code` (not undoable: players must join again) |
 | Game session | Preview as player | `set_layer_visibility` (`previewPlayerView`), `get_player_view` |
 | **Setup** | Procedural map (theme, seed, aspect ratio) | `create_procedural_map` |
@@ -122,6 +123,7 @@ a lost MCP reply. Read the current game before deciding whether another action i
 | **Map › canvas** | Select / Pan / Measure tools (keys 1-3) | `set_active_tool` |
 | Map › canvas | Click a hex (select) / arrow keys | `select_hex`, `inspect_hex` |
 | Map › canvas | Double-click a hex / "Add event" / edit an event (event dialog) | `open_event_editor`, `close_event_editor`, `create_event`, `update_event`, `delete_event` |
+| Map › selected hex | Place an event here (category seals open the event dialog with that category) | `create_event` (`hexId`, `category`) |
 | Map › canvas | Measure distance between two hexes | `measure_hex_distance` |
 | Map › canvas | Zoom in/out, fit, center (wheel, +/−/0 buttons) | `control_viewport` |
 | Map › Layers menu | Grid, coordinates, regions, region tint, event links, story path, grid opacity, hover magnifier | `set_layer_visibility` |
@@ -136,6 +138,7 @@ a lost MCP reply. Read the current game before deciding whether another action i
 | Map › timeline bar | Alerts badge | `navigate` (`timelineTab: 'alerts'`), `get_coordination_alerts` |
 | **Timeline** | Tabs Schedule / Story flow / Events / Phases / Alerts | `navigate` (`timelineTab`) |
 | Timeline › Story flow | See threads, merges and decisions; open an event; Copy as Mermaid | `get_story_flow` (`format` json or mermaid, `includeHidden`, `open`), `export_map` (`story_flow_mermaid`), `open_event_editor` |
+| Timeline › Story flow | Click an empty place to add an event in that thread and turn; click a turn to go to it | `create_event` (`thread`, `turnActivation`), `set_active_turn` |
 | Event dialog | Story thread, Hidden from players, decision on each follow-up link | `create_event` / `update_event` (`thread`, `hiddenFromPlayers`, `linkLabels`), `link_events` (`decision`), `batch_update_events` (`thread`, `hiddenFromPlayers`) |
 | Region form | Hidden from players | `create_region` / `update_region` (`hiddenFromPlayers`) |
 | Timeline | Filter bar (search, status, priority, category, group by) | `set_timeline_filters`, `list_events` |
@@ -179,7 +182,7 @@ a lost MCP reply. Read the current game before deciding whether another action i
 | Player | Rules in play (active rules, search, category) | `/mcp/player`: `list_rules` |
 | Player | Layers (grid, coordinates, region tint, opacity), camera, selection | Local to the player's device (see exceptions) |
 
-**Documented exceptions (browser-only by nature):** mouse hover preview and hover magnifier rendering, tooltips, toasts, onboarding guide, keyboard-shortcuts dialog, microphone recording in Story › Edit (agents pass `audioUrl` data URLs or use `generate_ai_dialogue_audio`), OS file pickers (agents pass data URLs / JSON), file downloads (agents receive the content from `export_map`), the browser-local "Resume your last map" draft (`localStorage`; agents use the live server workspace instead), **each player's own view** (language, layers, camera and selection live on the player's device; players never change the shared workspace), the join screen and typing the Game Master key (agents authenticate with the key or the player token instead).
+**Documented exceptions (browser-only by nature):** mouse hover preview and hover magnifier rendering, tooltips, toasts, folding the index to icons, onboarding guide, keyboard-shortcuts dialog, microphone recording in Story › Edit (agents pass `audioUrl` data URLs or use `generate_ai_dialogue_audio`), OS file pickers (agents pass data URLs / JSON), file downloads (agents receive the content from `export_map`), the browser-local "Resume your last map" draft (`localStorage`; agents use the live server workspace instead), **each player's own view** (language, layers, camera and selection live on the player's device; players never change the shared workspace), the join screen and typing the Game Master key (agents authenticate with the key or the player token instead).
 
 | Encounters | Preview/open a linked map, return to overview, import or replace, delete | `list_encounters`, `get_encounter`, `save_encounter`, `delete_encounter`, `select_encounter` (GM; mobile uses `/api/play/encounter` with a paired key) |
 | Encounters | Inspect a revealed child without switching the room | Player MCP `inspect_encounter` and authenticated `/api/table/encounter/:id`; only unlocked metadata |
@@ -198,6 +201,10 @@ a lost MCP reply. Read the current game before deciding whether another action i
 - Server and MCP text stays in English. Shared domain helpers that produce visible text take a translator argument (e.g. `formatTurnActivation(ta, label, t)`).
 - Each language has its own dictionary (`i18n/es.ts`). To add one: copy `es.ts`, translate the values, add it to `LOCALES` and run `npm run i18n:check` (it must report 0 missing).
 - The Game Master's language is shared UI state (`uiState.locale`, `set_language`); `''` means "follow the browser". Each player chooses their own on their device.
+
+## 5b. Look and feel
+
+The interface has its own visual system (leather, parchment, linen, wax seals), described in [docs/ui-rpg.md](docs/ui-rpg.md). Build new screens with its materials and `components/rpg.tsx`. Do not add a second icon set, web fonts loaded from another server, or bare utility-coloured cards.
 
 ## 6. Roles and game sessions
 

@@ -2,16 +2,15 @@ import React, { useState } from 'react';
 import { LOCALES, t, useLocale } from '../i18n';
 import { SessionInfo } from '../types';
 import { becomeGm, joinRoom, PlayerCredentials } from '../services/sessionClient';
+import { Glyph } from './rpg';
 import { Modal } from './ui';
 import {
   ChevronDownIcon,
   CopyIcon,
-  CrownIcon,
   DeleteIcon,
   EyeIcon,
   GlobeIcon,
   KeyIcon,
-  LogoIcon,
   ResetIcon,
   UsersIcon,
 } from './icons';
@@ -31,7 +30,7 @@ export const LanguageMenu: React.FC<{ value: string; onChange: (locale: string) 
       title={t('Language')}
     >
       <GlobeIcon />
-      <span className="font-medium uppercase">{value ? value : `${active} · ${t('Auto')}`}</span>
+      <span className="font-medium uppercase whitespace-nowrap">{value ? value : `${active} · ${t('Auto')}`}</span>
       <ChevronDownIcon />
       <select
         value={value || 'auto'}
@@ -102,11 +101,11 @@ export const JoinScreen: React.FC<{
     'w-full px-3 py-2.5 text-sm bg-slate-950 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500';
 
   return (
-    <div className="min-h-screen bg-[#0b1120] text-slate-100 flex flex-col">
+    <div className="min-h-screen text-slate-100 flex flex-col">
       <header className="w-full max-w-5xl mx-auto flex items-center justify-between px-4 py-3">
         <div className="flex items-center gap-2.5">
-          <LogoIcon />
-          <span className="text-lg font-bold tracking-tight text-white font-display">Hex Map Creator</span>
+          <Glyph name="compass" className="w-8 h-8 text-sky-300" />
+          <span className="text-2xl text-slate-50 font-display">Hex Map Creator</span>
         </div>
         <LanguageMenu value={locale} onChange={onLocaleChange} />
       </header>
@@ -114,12 +113,10 @@ export const JoinScreen: React.FC<{
         <div className="w-full max-w-4xl grid md:grid-cols-[1.4fr_1fr] gap-5">
           <form
             onSubmit={submitJoin}
-            className="p-6 bg-slate-900/80 border border-slate-800 rounded-2xl space-y-4 shadow-2xl"
+            className="paper sheet p-7 space-y-4"
           >
             <div className="flex items-center gap-2.5">
-              <span className="p-2 rounded-lg bg-sky-950 text-sky-300">
-                <UsersIcon />
-              </span>
+              <Glyph name="table" className="w-10 h-10 text-sky-400" />
               <div>
                 <h1 className="text-xl font-bold text-white">{t('Join a game')}</h1>
                 <p className="text-sm text-slate-400">{t('Enter the room code your Game Master shared.')}</p>
@@ -157,7 +154,7 @@ export const JoinScreen: React.FC<{
             <button
               type="submit"
               disabled={busy || code.trim().length < 4}
-              className="w-full py-2.5 text-sm font-semibold text-white bg-sky-600 hover:bg-sky-500 disabled:bg-slate-700 disabled:text-slate-400 rounded-lg"
+              className="btn btn-primary w-full justify-center py-2.5"
             >
               {t('Join the table')}
             </button>
@@ -168,12 +165,10 @@ export const JoinScreen: React.FC<{
 
           <form
             onSubmit={submitGm}
-            className="p-6 bg-slate-900/50 border border-slate-800 rounded-2xl space-y-4 self-start"
+            className="panel p-7 space-y-4 self-start"
           >
             <div className="flex items-center gap-2.5">
-              <span className="p-2 rounded-lg bg-amber-950 text-amber-300">
-                <CrownIcon />
-              </span>
+              <Glyph name="map" className="w-10 h-10 text-sky-400" />
               <div>
                 <h2 className="text-lg font-bold text-white">{t('Game Master')}</h2>
                 <p className="text-sm text-slate-400">{t('Create the map and run the timeline.')}</p>
@@ -211,32 +206,13 @@ export const JoinScreen: React.FC<{
 // Room dialog (Game Master): code, invite link, players
 // ---------------------------------------------------------------------------
 
-export const RoomButton: React.FC<{ session: SessionInfo | null; onClick: () => void }> = ({ session, onClick }) => {
-  const online = session?.players.filter((p) => p.connected).length ?? 0;
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={t('Room code and players')}
-      className="flex items-center gap-2 px-2.5 py-1.5 text-sm font-medium text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg whitespace-nowrap"
-    >
-      <UsersIcon className="w-4 h-4 text-sky-300" />
-      <span className="font-mono tracking-wider text-white">{session?.roomCode ?? '······'}</span>
-      <span className="text-xs text-slate-400 tabular-nums">
-        {online === 1 ? t('1 online') : t('{n} online', { n: online })}
-      </span>
-    </button>
-  );
-};
-
-export const SessionDialog: React.FC<{
+export const SessionPanel: React.FC<{
   session: SessionInfo | null;
   gmKey: string | null;
-  onClose: () => void;
   onRotate: () => void;
   onRemovePlayer: (playerId: string) => void;
   onPreview: () => void;
-}> = ({ session, gmKey, onClose, onRotate, onRemovePlayer, onPreview }) => {
+}> = ({ session, gmKey, onRotate, onRemovePlayer, onPreview }) => {
   const [copied, setCopied] = useState<string | null>(null);
   const [showKey, setShowKey] = useState(false);
   const link = session ? `${window.location.origin}/?room=${session.roomCode}` : '';
@@ -252,7 +228,6 @@ export const SessionDialog: React.FC<{
   };
 
   return (
-    <Modal title={t('Game session')} onClose={onClose} closeOnBackdrop widthClass="max-w-lg">
       <div className="space-y-5">
         <section className="space-y-2">
           <p className="text-sm text-slate-300">
@@ -356,6 +331,11 @@ export const SessionDialog: React.FC<{
           </section>
         )}
       </div>
-    </Modal>
   );
 };
+
+export const SessionDialog: React.FC<React.ComponentProps<typeof SessionPanel> & { onClose: () => void }> = ({ onClose, ...panel }) => (
+  <Modal title={t('Game session')} onClose={onClose} closeOnBackdrop widthClass="max-w-lg">
+    <SessionPanel {...panel} />
+  </Modal>
+);

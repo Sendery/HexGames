@@ -553,7 +553,7 @@ export function createHexMapMcpServer(forward?: LiveMcpForward): McpServer {
     {
       title: 'Navigate Workspaces',
       description:
-        'Switch the header workspace (setup, editor = Map, timeline, story, compendium, export) and optionally the sub-tab inside it: Map sidebar tab (events/regions), Timeline tab (matrix = Schedule, flow = Story flow, manage = Events, milestones = Phases, alerts), Story mode (player = Play, editor = Edit, cast = Cast, chapters = Chapters) or Compendium tab (items = Items, rules = Rules).',
+        'Switch the header workspace (setup, editor = Map, timeline, story, compendium, table = Game table, export) and optionally the sub-tab inside it: Map sidebar tab (events/regions), Timeline tab (matrix = Schedule, flow = Story flow, manage = Events, milestones = Phases, alerts), Story mode (player = Play, editor = Edit, cast = Cast, chapters = Chapters) or Compendium tab (items = Items, rules = Rules).',
       inputSchema: {
         view: ViewSchema.optional(),
         sidebarTab: SidebarTabSchema.optional().describe('Map workspace sidebar tab'),

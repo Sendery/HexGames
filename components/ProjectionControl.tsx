@@ -18,7 +18,7 @@ export default function ProjectionControl({mapData,gmKey}:{mapData:MapData;gmKey
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
   const opts={className:'rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100'};
-  const button='rounded-lg bg-slate-700 px-3 py-1.5 hover:bg-slate-600 disabled:opacity-50';
+  const button='btn btn-quiet';
   const base='/api/projection';
 
   async function request(path:string,body?:unknown) {
@@ -53,8 +53,8 @@ export default function ProjectionControl({mapData,gmKey}:{mapData:MapData;gmKey
   const action={kind,hexId:hex.trim()};
   const row:Rule = trigger==='turn'?{on:'turn',turn,...action}:{on:'reveal',annotationId:clue,...action};
 
-  return <section className="space-y-3 rounded-xl border border-sky-900 bg-slate-950/60 p-4 text-slate-200" aria-label="Efectos de proyección">
-    <h3 className="font-semibold text-sky-200">Efectos de proyección</h3>
+  return <section className="panel space-y-3 p-6 text-slate-200" aria-label="Efectos de proyección">
+    <h3 className="font-display font-normal text-2xl leading-7 text-slate-50">Efectos de proyección</h3>
     <p className="text-sm">El mismo mando sirve para el visor de desarrollo y el proyector vinculado. La niebla sigue aplicándose.</p>
     <button className={button} disabled={!gmKey || busy} type="button" onClick={()=>act(async()=>{setKeys(await request('/pair',{}));setStatus('Vinculación válida durante una hora.');})}>Vincular mando y visor</button>
     {keys && <div className="grid gap-1 text-sm">

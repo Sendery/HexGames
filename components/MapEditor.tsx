@@ -33,7 +33,6 @@ import {
   isAnnotationActiveOnTurn,
 } from '../services/mapService';
 import {
-  ANNOTATION_CATEGORY_STYLES,
   DEFAULT_GRID_COLOR,
   DEFAULT_GRID_OPACITY,
   DEFAULT_HEX_ORIENTATION,
@@ -41,7 +40,8 @@ import {
   EVENT_STATUS_META,
   REGION_COLOR_PALETTE,
 } from '../constants';
-import { EventFormModal } from './EventFormModal';
+import { EventFormModal, EventPreset } from './EventFormModal';
+import { CategorySeal, Glyph, GlyphName } from './rpg';
 import { CoordinatorConsole } from './CoordinatorConsole';
 import { CharacterManager } from './CharacterManager';
 import { DialogueStudioModal } from './DialogueStudioModal';
@@ -58,8 +58,6 @@ import {
   EyeIcon,
   EyeOffIcon,
   ShapesIcon,
-  HandIcon,
-  PointerIcon,
   RulerIcon,
   UndoIcon,
   RedoIcon,
@@ -75,7 +73,6 @@ import {
   LayersIcon,
   SlidersIcon,
   CloseIcon,
-  MapPinIcon,
 } from './icons';
 import { t } from '../i18n';
 
@@ -338,6 +335,11 @@ const MapEditor: React.FC<MapEditorProps> = ({
   const [hoveredHex, setHoveredHex] = useState<Hex | null>(null);
   const [viewState, setViewState] = useState({ scale: 1, offsetX: 0, offsetY: 0 });
   const [imageReady, setImageReady] = useState(false);
+  /** Starting values for the event being added (cleared when the dialog closes). */
+  const [eventPreset, setEventPreset] = useState<EventPreset | null>(null);
+  useEffect(() => {
+    if (!ui.eventEditor) setEventPreset(null);
+  }, [ui.eventEditor]);
   const [isLayersOpen, setIsLayersOpen] = useState(false);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [regionEditState, setRegionEditState] = useState<RegionEditState>(EMPTY_REGION_EDIT);
@@ -1115,7 +1117,33 @@ const MapEditor: React.FC<MapEditorProps> = ({
       ? 'crosshair'
       : 'pointer';
 
+  const turnTrackRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const track = turnTrackRef.current;
+    const token = track?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (track && token) track.scrollTo({ left: token.parentElement!.offsetLeft - track.clientWidth / 2, behavior: 'smooth' });
+  }, [currentTurn, isMapView]);
+
   const visibleTurns = useMemo(() => Array.from({ length: maxTurn }, (_, i) => i + 1), [maxTurn]);
+
+  /** Add an event from the Story flow: next to the last event of that thread, or on the selected hex. */
+  const createEventFromFlow = (preset: EventPreset) => {
+    const before = mapData.annotations
+      .filter((a) => preset.thread && a.thread?.trim() === preset.thread && (a.turnActivation.startTurn ?? 0) <= (preset.turn ?? Infinity))
+      .sort((a, b) => (b.turnActivation.startTurn ?? 0) - (a.turnActivation.startTurn ?? 0))[0];
+    const hexId = before?.hexId ?? focusedHexId ?? mapData.annotations[0]?.hexId ?? mapData.hexes[Math.floor(mapData.hexes.length / 2)]?.id;
+    if (!hexId) return;
+    setEventPreset(preset);
+    onUiChange({ eventEditor: { hexId, mode: 'add', eventId: null } });
+  };
+
+  const eventPlaces = useMemo(() => {
+    if (ui.eventEditor?.mode !== 'add') return undefined;
+    return mapData.hexes.map((h) => {
+      const region = mapData.regions.find((reg) => reg.hexIds.includes(h.id))?.name;
+      return { id: h.id, label: `(${h.q}, ${h.r})${region ? ` · ${region}` : ''}` };
+    });
+  }, [ui.eventEditor?.mode, mapData.hexes, mapData.regions]);
 
   const editorHex = ui.eventEditor ? hexMap.get(ui.eventEditor.hexId) ?? null : null;
   const editorAnnotation =
@@ -1168,7 +1196,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
   );
 
   return (
-    <div className="w-full">
+    <div className="w-full h-full">
       {editorHex && (
         <EventFormModal
           key={`${editorHex.id}:${ui.eventEditor?.mode}:${ui.eventEditor?.eventId ?? ''}`}
@@ -1177,6 +1205,9 @@ const MapEditor: React.FC<MapEditorProps> = ({
           allAnnotations={mapData.annotations}
           regionNames={mapData.regions.filter((r) => r.hexIds.includes(editorHex.id)).map((r) => r.name)}
           turnLabel={turnLabel}
+          maxTurn={maxTurn}
+          preset={eventPreset}
+          places={eventPlaces}
           initialEditAnnotation={ui.eventEditor?.mode === 'edit' ? editorAnnotation : null}
           initialMode={ui.eventEditor?.mode}
           onSave={handleSaveAnnotation}
@@ -1214,6 +1245,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
           onEditEventInPlace={(ann) =>
             onUiChange({ focusedEventId: ann.id, eventEditor: { hexId: ann.hexId, eventId: ann.id, mode: 'edit' } })
           }
+          onCreateEvent={createEventFromFlow}
           onOpenDialogue={(ann) => openStoryForEvent(ann.id, 'editor')}
           onEditRegion={handleEditRegion}
           onDeleteRegion={handleDeleteRegion}
@@ -1242,16 +1274,16 @@ const MapEditor: React.FC<MapEditorProps> = ({
 
       {/* Map workspace stays mounted (hidden) so the camera survives workspace switches */}
       <div
-        className={`w-full max-w-[1440px] mx-auto px-4 pb-4 lg:h-[calc(100vh-4.5rem)] flex-col gap-3 ${
+        className={`w-full p-3 lg:p-5 lg:pl-1 lg:h-full flex-col gap-4 ${
           isMapView ? 'flex' : 'hidden'
         }`}
       >
         <div className="flex-grow min-h-0 flex flex-col lg:flex-row gap-4">
           {/* Left sidebar */}
-          <aside className="flex-none w-full lg:w-80 bg-slate-900/85 border border-slate-800 rounded-xl flex flex-col overflow-hidden lg:max-h-full max-h-[70vh]">
-            <div className="px-4 pt-4 pb-3 border-b border-slate-800 flex items-start justify-between gap-2">
+          <aside className="flex-none panel w-full order-2 lg:order-none lg:w-[19rem] flex flex-col lg:max-h-full max-h-[70vh]">
+            <div className="px-5 pt-5 pb-3 border-b border-slate-700/70 flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <h1 className="text-lg font-bold text-white truncate">{mapData.name || t('Untitled Realm')}</h1>
+                <h1 className="text-[1.7rem] leading-7 text-white">{mapData.name || t('Untitled Realm')}</h1>
                 <p className="text-xs text-slate-400 tabular-nums">
                   {isPlayer
                     ? t('{events} visible events · {regions} regions', { events: mapData.annotations.length, regions: mapData.regions.length })
@@ -1288,13 +1320,13 @@ const MapEditor: React.FC<MapEditorProps> = ({
             {focusedHex && (
               <section
                 aria-label={t('Selected hex')}
-                className="mx-3 mt-3 p-3 bg-sky-950/30 border border-sky-800/60 rounded-lg space-y-2.5"
+                className="paper mx-3 mt-3 p-3.5 rounded-sm shadow-lg space-y-2.5"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-sky-300">{t('Selected hex')}</p>
-                    <p className="text-base font-semibold text-white font-mono tabular-nums">
-                      ({focusedHex.q}, {focusedHex.r})
+                    <p className="text-xs font-bold text-sky-300">{t('Selected hex')}</p>
+                    <p className="font-display text-2xl leading-6 text-white">
+                      {focusedHex.q}, {focusedHex.r}
                     </p>
                     {focusedHexRegions.length > 0 && (
                       <p className="text-xs text-slate-300 mt-0.5">
@@ -1320,7 +1352,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
                           onClick={() => openEventEditor(focusedHex.id, readOnly ? 'list' : 'edit', readOnly ? null : ann.id)}
                           className="w-full flex items-center gap-2 px-2 py-1.5 text-sm text-left text-slate-100 bg-slate-950/50 hover:bg-slate-800 rounded-md"
                         >
-                          <span aria-hidden>{ANNOTATION_CATEGORY_STYLES[ann.category].icon}</span>
+                          <CategorySeal category={ann.category} className="!w-6 !h-6" />
                           <span className="truncate flex-grow">{getAnnotationLabel(ann)}</span>
                           {ann.hiddenFromPlayers && (
                             <EyeOffIcon className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-label={t('Hidden from players')} />
@@ -1336,6 +1368,28 @@ const MapEditor: React.FC<MapEditorProps> = ({
                   </ul>
                 ) : (
                   <p className="text-sm text-slate-400">{readOnly ? t('Nothing to see here right now.') : t('No events here yet.')}</p>
+                )}
+                {!readOnly && (
+                  <div>
+                    <p className="text-xs font-bold text-slate-300 mb-1">{t('Place an event here')}</p>
+                    <div className="flex justify-between">
+                      {Object.values(AnnotationCategory).map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          title={t(cat)}
+                          aria-label={t('Add event: {category}', { category: t(cat) })}
+                          onClick={() => {
+                            setEventPreset({ category: cat, turn: turnFilterEnabled ? currentTurn : undefined });
+                            openEventEditor(focusedHex.id, 'add');
+                          }}
+                          className="hover:-translate-y-0.5 transition-transform"
+                        >
+                          <CategorySeal category={cat} className="!w-9 !h-9" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 )}
                 <div className={`grid gap-2 ${readOnly ? 'grid-cols-1' : 'grid-cols-2'}`}>
                   {!readOnly && (
@@ -1368,7 +1422,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
                 items={[
                   {
                     id: 'events',
-                    label: t('Events'),
+                    label: <><Glyph name="events" /> {t('Events')}</>,
                     badge: (
                       <span className="text-xs font-mono text-slate-400 tabular-nums">
                         {filteredAnnotations.length}
@@ -1377,7 +1431,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
                   },
                   {
                     id: 'regions',
-                    label: t('Regions'),
+                    label: <><Glyph name="region" /> {t('Regions')}</>,
                     badge: (
                       <span className="text-xs font-mono text-slate-400 tabular-nums">{mapData.regions.length}</span>
                     ),
@@ -1419,6 +1473,26 @@ const MapEditor: React.FC<MapEditorProps> = ({
                     </button>
                   </div>
 
+                  <div role="group" aria-label={t('Categories')} className="flex justify-between">
+                    {Object.values(AnnotationCategory).map((category) => {
+                      const on = visibleCategories[category];
+                      return (
+                        <button
+                          key={category}
+                          type="button"
+                          aria-pressed={on}
+                          aria-label={t(category)}
+                          title={`${t(category)} · ${on ? t('Click to hide') : t('Click to show')}`}
+                          onClick={() => onUiChange({ filters: { categories: { [category]: !on } } })}
+                          className={`flex flex-col items-center text-xs tabular-nums ${on ? 'text-slate-300' : 'text-slate-500'}`}
+                        >
+                          <CategorySeal category={category} off={!on} className="!w-8 !h-8" />
+                          {annotationCounts[category] || 0}
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   {isFiltersOpen && (
                     <div className="p-3 bg-slate-950/60 border border-slate-800 rounded-lg space-y-3">
                       <fieldset className="space-y-1.5">
@@ -1440,39 +1514,6 @@ const MapEditor: React.FC<MapEditorProps> = ({
                             </button>
                           ))}
                         </div>
-                      </fieldset>
-                      <fieldset className="space-y-1">
-                        <legend className="text-xs font-semibold text-slate-400 mb-1">{t('Categories')}</legend>
-                        {Object.values(AnnotationCategory).map((category) => (
-                          <button
-                            key={category}
-                            type="button"
-                            aria-pressed={visibleCategories[category]}
-                            onClick={() =>
-                              onUiChange({ filters: { categories: { [category]: !visibleCategories[category] } } })
-                            }
-                            className="w-full flex items-center justify-between py-1 px-1.5 rounded-md hover:bg-slate-800/60 text-sm"
-                          >
-                            <span className="flex items-center gap-2 min-w-0">
-                              {visibleCategories[category] ? (
-                                <EyeIcon className="w-4 h-4 text-slate-300" />
-                              ) : (
-                                <EyeOffIcon className="w-4 h-4 text-slate-400" />
-                              )}
-                              <span aria-hidden>{ANNOTATION_CATEGORY_STYLES[category].icon}</span>
-                              <span
-                                className={`truncate ${
-                                  visibleCategories[category] ? 'text-slate-200' : 'text-slate-400 line-through'
-                                }`}
-                              >
-                                {t(category)}
-                              </span>
-                            </span>
-                            <span className="font-mono text-slate-400 tabular-nums">
-                              {annotationCounts[category] || 0}
-                            </span>
-                          </button>
-                        ))}
                       </fieldset>
                       {hiddenFilterCount > 0 && (
                         <button
@@ -1506,23 +1547,23 @@ const MapEditor: React.FC<MapEditorProps> = ({
                               type="button"
                               onClick={() => jumpToHex(ann.hexId, ann.id)}
                               aria-current={selected ? 'true' : undefined}
-                              className={`w-full text-left p-2.5 pr-10 rounded-lg border transition-colors ${
+                              className={`w-full text-left p-2 pr-9 grid grid-cols-[auto_1fr] items-center gap-x-2.5 rounded-sm border-l-[3px] transition-colors ${
                                 selected || focusedHexId === ann.hexId
-                                  ? 'bg-slate-800 border-sky-500/70'
-                                  : 'bg-slate-950/50 border-slate-800/80 hover:border-slate-700'
+                                  ? 'bg-sky-950 border-sky-400'
+                                  : 'bg-slate-950/45 border-slate-700 hover:bg-slate-800/70'
                               }`}
                             >
-                              <span className="flex items-center gap-2 text-sm font-semibold text-slate-100 min-w-0">
-                                <span aria-hidden>{ANNOTATION_CATEGORY_STYLES[ann.category].icon}</span>
-                                <span className="truncate">{getAnnotationLabel(ann)}</span>
+                              <CategorySeal category={ann.category} className="row-span-2 !w-8 !h-8" off={status === 'resolved' || status === 'cancelled'} />
+                              <span className="flex items-center gap-2 text-sm font-bold text-slate-100 min-w-0">
+                                <span className="leading-tight">{getAnnotationLabel(ann)}</span>
                                 {ann.hiddenFromPlayers && (
                                   <span title={t('Hidden from players')} className="shrink-0">
                                     <EyeOffIcon className="w-3.5 h-3.5 text-violet-300" />
                                   </span>
                                 )}
                               </span>
-                              <span className="flex items-center justify-between gap-2 mt-1 text-xs">
-                                <span className="text-slate-400 truncate">
+                              <span className="flex items-center justify-between gap-2 text-xs">
+                                <span className="text-slate-400">
                                   {formatTurnActivation(ann.turnActivation, turnLabel)}
                                   {isTrigger ? ` · ${t('starts now')}` : ''}
                                   {ann.dialogue?.linearOrder ? ` · beat #${ann.dialogue.linearOrder}` : ''}
@@ -1586,7 +1627,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
                           {mapData.regions.map((region) => (
                             <li
                               key={region.id}
-                              className="flex items-center justify-between p-2.5 bg-slate-950/60 border border-slate-800 rounded-lg gap-2"
+                              className="flex items-center justify-between p-2 bg-slate-950/45 rounded-sm gap-2"
                             >
                               <button
                                 type="button"
@@ -1663,10 +1704,11 @@ const MapEditor: React.FC<MapEditorProps> = ({
           </aside>
 
           {/* Canvas */}
+          <div className="panel flex-grow min-w-0 h-[60vh] lg:h-auto min-h-[360px]">
           <section
             ref={wrapperRef}
             aria-label={t('Map canvas')}
-            className="flex-grow bg-slate-950/80 rounded-xl border border-slate-800 relative overflow-hidden h-[60vh] lg:h-auto min-h-[360px]"
+            className="h-full bg-[#0d0805] relative overflow-hidden shadow-[inset_0_0_50px_rgb(0_0_0/0.8)]"
           >
             <canvas
               ref={canvasRef}
@@ -1684,19 +1726,19 @@ const MapEditor: React.FC<MapEditorProps> = ({
               }}
               onWheel={handleWheel}
               style={{ cursor: canvasCursor }}
-              className="block w-full h-full select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 rounded-xl"
+              className="block w-full h-full select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
             />
 
             {/* Tools (top left) */}
             <div
               role="toolbar"
               aria-label={t('Map tools')}
-              className="absolute top-3 left-3 flex items-center gap-1 p-1 bg-slate-900/90 backdrop-blur-sm border border-slate-800 rounded-lg shadow-lg"
+              className="absolute top-4 left-4 flex items-center gap-1 p-1 bg-slate-900/95 ring-1 ring-slate-600 rounded-md shadow-lg"
             >
               {[
-                { id: 'inspect' as CanvasTool, label: t('Select'), icon: <PointerIcon />, keyHint: '1' },
-                { id: 'pan' as CanvasTool, label: t('Pan'), icon: <HandIcon />, keyHint: '2' },
-                { id: 'measure' as CanvasTool, label: t('Measure'), icon: <RulerIcon />, keyHint: '3' },
+                { id: 'inspect' as CanvasTool, label: t('Select'), icon: <Glyph name="inspect" />, keyHint: '1' },
+                { id: 'pan' as CanvasTool, label: t('Pan'), icon: <Glyph name="hand" />, keyHint: '2' },
+                { id: 'measure' as CanvasTool, label: t('Measure'), icon: <Glyph name="measure" />, keyHint: '3' },
               ].map((tool) => {
                 const active = activeTool === tool.id && regionEditState.mode !== 'selecting';
                 return (
@@ -1707,11 +1749,11 @@ const MapEditor: React.FC<MapEditorProps> = ({
                     aria-pressed={active}
                     title={`${tool.label} (${tool.keyHint})`}
                     className={`flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap ${
-                      active ? 'bg-sky-600 text-white' : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                      active ? 'bg-sky-600 text-white' : 'text-slate-200 hover:text-white hover:bg-slate-800'
                     }`}
                   >
                     {tool.icon}
-                    <span>{tool.label}</span>
+                    <span className="sr-only sm:not-sr-only">{tool.label}</span>
                   </button>
                 );
               })}
@@ -1760,22 +1802,51 @@ const MapEditor: React.FC<MapEditorProps> = ({
             )}
 
             {/* View controls (top right): layers + zoom */}
-            <div className="absolute top-3 right-3 flex items-start gap-2">
+            <div className="absolute top-4 right-4 flex items-start gap-2">
+              <div role="group" aria-label={t('Layers')} className="hidden md:flex lg:hidden xl:flex gap-1 p-1 bg-slate-900/95 ring-1 ring-slate-600 rounded-md shadow-lg">
+                {(
+                  [
+                    ['grid', t('Hex grid'), t('Grid'), showGrid, (v: boolean) => setMapConfig({ showGrid: v })],
+                    ['coords', t('Coordinates'), t('Coords'), showCoordinates, (v: boolean) => setMapConfig({ showCoordinates: v })],
+                    ['region', t('Regions'), t('Regions'), showRegions, (v: boolean) => onUiChange({ layers: { showRegions: v } })],
+                    ['link', t('Event links'), t('Links'), showEventLinks, (v: boolean) => onUiChange({ layers: { showEventLinks: v } })],
+                    ...(isPlayer
+                      ? []
+                      : [
+                          ['path', t('Story path'), t('Story'), showDialoguePaths, (v: boolean) => onUiChange({ layers: { showStoryPath: v } })],
+                          ['mask', t('Preview as player'), t('Player'), previewing, (v: boolean) => onUiChange({ layers: { previewPlayerView: v } })],
+                        ]),
+                  ] as [GlyphName, string, string, boolean, (v: boolean) => void][]
+                ).map(([glyph, label, short, on, set]) => (
+                  <button
+                    key={glyph}
+                    type="button"
+                    aria-pressed={on}
+                    aria-label={label}
+                    title={`${label} · ${on ? t('Click to hide') : t('Click to show')}`}
+                    onClick={() => set(!on)}
+                    className={`p-2 min-[1400px]:px-1.5 min-[1400px]:py-1 min-[1400px]:min-w-[3.4rem] flex flex-col items-center rounded-sm transition-colors ${on ? 'text-sky-300 bg-sky-950' : 'text-slate-400 hover:text-slate-100'}`}
+                  >
+                    <Glyph name={glyph} className="w-5 h-5" />
+                    <span className="hidden min-[1400px]:block text-xs leading-4">{short}</span>
+                  </button>
+                ))}
+              </div>
               <div className="relative">
                 <button
                   type="button"
                   onClick={() => setIsLayersOpen((v) => !v)}
                   aria-expanded={isLayersOpen}
                   aria-haspopup="true"
-                  className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg border shadow-lg backdrop-blur-sm ${
+                  className={`flex items-center gap-1.5 px-3 py-2.5 text-sm font-medium rounded-md border shadow-lg ${
                     isLayersOpen
                       ? 'bg-slate-800 border-slate-600 text-white'
-                      : 'bg-slate-900/90 border-slate-800 text-slate-200 hover:text-white'
+                      : 'bg-slate-900/95 border-slate-600 text-slate-200 hover:text-white'
                   }`}
                 >
-                  <LayersIcon /> {t('Layers')}</button>
+                  <LayersIcon /> <span className="sr-only sm:max-lg:not-sr-only">{t('Layers')}</span></button>
                 {isLayersOpen && (
-                  <div className="absolute right-0 mt-2 w-72 p-3 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl space-y-3 z-10">
+                  <div className="absolute right-0 mt-2 w-72 p-4 paper rounded-sm shadow-2xl space-y-3 z-10">
                     <div className="space-y-0.5">
                       <ToggleRow
                         icon={<GridIcon className="w-4 h-4 text-slate-400" />}
@@ -1865,7 +1936,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
                 )}
               </div>
 
-              <div className="flex flex-col gap-1 p-1 bg-slate-900/90 backdrop-blur-sm border border-slate-800 rounded-lg shadow-lg">
+              <div className="flex flex-col gap-1 p-1 bg-slate-900/95 ring-1 ring-slate-600 rounded-md shadow-lg">
                 <button
                   type="button"
                   onClick={() => zoomBy(1.25)}
@@ -1897,7 +1968,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
             </div>
 
             {/* Status readout (bottom left) */}
-            <div className="absolute bottom-3 left-3 px-3 py-1.5 bg-slate-900/85 backdrop-blur-sm border border-slate-800 rounded-lg text-xs text-slate-300 font-mono tabular-nums flex items-center gap-2 pointer-events-none">
+            <div className="absolute bottom-4 left-4 px-3 py-1.5 bg-slate-900/90 rounded-md text-xs text-slate-300 font-mono tabular-nums flex items-center gap-2 pointer-events-none">
               <span>{hoveredHex ? `Hex ${hoveredHex.q},${hoveredHex.r}` : t('Hover a hex')}</span>
               <span className="text-slate-600">·</span>
               <span>{Math.round(viewState.scale * 100)}%</span>
@@ -1905,7 +1976,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
 
             {/* Hovered hex preview (bottom right) */}
             {hoveredHex && hoveredHexEvents.length > 0 && (
-              <div className="absolute bottom-3 right-3 max-w-xs p-3 bg-slate-900/95 backdrop-blur-sm border border-slate-800 rounded-lg shadow-xl pointer-events-none space-y-1.5">
+              <div className="absolute bottom-4 right-4 max-w-xs p-3.5 paper rounded-sm shadow-xl pointer-events-none space-y-1.5">
                 <div className="flex items-center justify-between gap-3 text-xs font-mono text-slate-400">
                   <span>
                     {t('Hex {q},{r}', { q: hoveredHex.q, r: hoveredHex.r })}
@@ -1914,7 +1985,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
                 </div>
                 {hoveredHexEvents.slice(0, 3).map((ev) => (
                   <div key={ev.id} className="flex items-center gap-2 text-sm">
-                    <span aria-hidden>{ANNOTATION_CATEGORY_STYLES[ev.category].icon}</span>
+                    <CategorySeal category={ev.category} className="!w-6 !h-6" />
                     <span className="text-slate-100 font-medium truncate">{getAnnotationLabel(ev)}</span>
                     <span className="text-xs font-mono text-sky-300 ml-auto shrink-0">
                       {formatTurnActivation(ev.turnActivation, turnLabel)}
@@ -1929,10 +2000,10 @@ const MapEditor: React.FC<MapEditorProps> = ({
 
             {/* First-run guide */}
             {showOnboarding && (
-              <div className="absolute bottom-14 left-1/2 -translate-x-1/2 w-[min(92%,30rem)] p-4 bg-slate-900/95 backdrop-blur-sm border border-sky-800/70 rounded-xl shadow-2xl">
+              <div className="absolute bottom-14 left-1/2 -translate-x-1/2 w-[min(92%,30rem)] p-5 paper rounded-sm shadow-2xl">
                 <div className="flex items-start justify-between gap-3">
-                  <h2 className="text-base font-semibold text-white flex items-center gap-2">
-                    <MapPinIcon className="w-4 h-4 text-sky-400" /> {t('Get started')}</h2>
+                  <h2 className="text-2xl text-white flex items-center gap-2">
+                    <Glyph name="compass" className="w-6 h-6 text-sky-400" /> {t('Get started')}</h2>
                   <button
                     type="button"
                     onClick={dismissOnboarding}
@@ -1957,6 +2028,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
               </div>
             )}
           </section>
+          </div>
         </div>
 
         {/* Timeline bar: players only see the turn the Game Master sets */}
@@ -1964,9 +2036,9 @@ const MapEditor: React.FC<MapEditorProps> = ({
           <div
             role="group"
             aria-label={t('Timeline')}
-            className="flex-none bg-slate-900/90 border border-slate-800 rounded-xl px-4 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1"
+            className="panel flex-none px-6 py-3 flex flex-wrap items-center gap-x-4 gap-y-1"
           >
-            <span className="text-base font-bold text-white tabular-nums" aria-live="polite">
+            <span className="font-display text-3xl leading-8 text-white" aria-live="polite">
               {turnLabel} {currentTurn}
             </span>
             {isPlaying && (
@@ -1985,9 +2057,9 @@ const MapEditor: React.FC<MapEditorProps> = ({
         <div
           role="group"
           aria-label={t('Timeline')}
-          className="flex-none bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-2 flex flex-wrap lg:flex-nowrap items-center gap-3"
+          className="panel flex-none px-5 py-2.5 flex flex-wrap lg:flex-nowrap items-center gap-3"
         >
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 lg:shrink-0">
             <Tabs
               label={t('Turn filter')}
               size="sm"
@@ -2012,7 +2084,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
             >
               {isPlaying ? <PauseIcon /> : <PlayIcon />}
             </button>
-            <div className="flex items-center border border-slate-800 rounded-lg bg-slate-950 overflow-hidden">
+            <div className="flex items-center rounded-md bg-slate-950 overflow-hidden">
               <button
                 type="button"
                 onClick={() => setCurrentTurn((t) => t - 1)}
@@ -2022,7 +2094,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
               >
                 <ChevronLeftIcon />
               </button>
-              <span className="px-2 text-sm font-semibold text-white tabular-nums whitespace-nowrap" aria-live="polite">
+              <span className="px-1 min-w-[5.2rem] text-center font-display text-2xl leading-8 text-white whitespace-nowrap" aria-live="polite">
                 {turnFilterEnabled ? `${turnLabel} ${currentTurn}` : t('All')}
               </span>
               <button
@@ -2037,58 +2109,53 @@ const MapEditor: React.FC<MapEditorProps> = ({
             </div>
           </div>
 
-          <div className="flex-grow overflow-x-auto py-0.5">
-            <div className="flex items-center gap-1 min-w-max">
+          <div ref={turnTrackRef} className="flex-grow min-w-0 overflow-x-auto">
+            <div className="relative inline-flex items-end gap-1 px-1 pb-0.5 pt-5">
+              <span className="absolute left-3 right-3 bottom-[1.4rem] h-1 bg-slate-700" aria-hidden="true" />
               {visibleTurns.map((turn) => {
                 const info = turnTriggerSummary.get(turn) ?? { active: 0, triggers: 0 };
                 const isSelected = turnFilterEnabled && turn === currentTurn;
                 const ms = timeline.milestones.find((m) => turn >= m.startTurn && turn <= (m.endTurn ?? m.startTurn));
+                const startsPhase = ms && (ms.startTurn === turn || turn === 1);
                 return (
-                  <button
-                    key={turn}
-                    type="button"
-                    onClick={() => setCurrentTurn(turn)}
-                    aria-pressed={isSelected}
-                    title={`${t('{label} {n}: {active} active, {starting} starting', {
-                      label: turnLabel,
-                      n: turn,
-                      active: info.active,
-                      starting: info.triggers,
-                    })}${ms ? ` · ${ms.title}` : ''}`}
-                    className={`relative min-w-[36px] h-9 px-1.5 rounded-md border flex flex-col items-center justify-center transition-colors ${
-                      isSelected
-                        ? 'bg-sky-600 border-sky-400 text-white'
-                        : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:text-white hover:border-slate-600'
-                    }`}
-                  >
+                  <span key={turn} className="relative">
                     {ms && (
-                      <span className="absolute top-0 left-0 right-0 h-1 rounded-t-md" style={{ backgroundColor: ms.color }} />
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-[1.05rem] left-0 -right-1 h-[0.95rem] text-xs leading-[0.95rem] font-bold text-slate-50 whitespace-nowrap overflow-visible pl-1"
+                        style={{ background: `color-mix(in srgb, ${ms.color} 38%, #241a12)`, zIndex: startsPhase ? 1 : 0 }}
+                      >
+                        {startsPhase && ms.title}
+                      </span>
                     )}
-                    <span className="text-xs font-mono font-semibold tabular-nums leading-none">{turn}</span>
-                    <span className="flex items-center gap-0.5 mt-1 h-1.5">
-                      {info.triggers > 0 && (
-                        <span className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-white' : 'bg-sky-400'}`} />
+                    <button
+                      type="button"
+                      onClick={() => setCurrentTurn(turn)}
+                      aria-pressed={isSelected}
+                      title={`${t('{label} {n}: {active} active, {starting} starting', {
+                        label: turnLabel,
+                        n: turn,
+                        active: info.active,
+                        starting: info.triggers,
+                      })}${ms ? ` · ${ms.title}` : ''}`}
+                      className="hex-turn"
+                    >
+                      <span className={info.active ? '-mt-1.5' : ''}>{turn}</span>
+                      {info.active > 0 && (
+                        <span className="!absolute bottom-[0.42rem] flex gap-0.5">
+                          {Array.from({ length: Math.min(3, info.active) }, (_, i) => (
+                            <span key={i} className={`w-1.5 h-1.5 rotate-45 ${isSelected ? 'bg-[#7d2a1f]' : i < info.triggers ? 'bg-rose-500' : 'bg-slate-500'}`} />
+                          ))}
+                        </span>
                       )}
-                      {info.active > info.triggers && (
-                        <span className={`w-2.5 h-1 rounded-full ${isSelected ? 'bg-sky-200' : 'bg-slate-600'}`} />
-                      )}
-                    </span>
-                  </button>
+                    </button>
+                  </span>
                 );
               })}
             </div>
           </div>
 
           <div className="flex items-center gap-3 shrink-0 text-sm">
-            {activeMilestone && (
-              <span
-                className="hidden md:inline-flex items-center gap-1.5 font-medium max-w-[200px] truncate"
-                title={activeMilestone.notes || activeMilestone.title}
-              >
-                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: activeMilestone.color }} />
-                <span className="truncate text-slate-200">{activeMilestone.title}</span>
-              </span>
-            )}
             {coordinationAlerts.length > 0 && (
               <button
                 type="button"

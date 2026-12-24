@@ -7,7 +7,7 @@ import { AnnotationCategory, View } from '../types';
  * accept exactly the same shape.
  */
 
-export const ViewSchema = z.enum([View.Setup, View.Editor, View.Timeline, View.Story, View.Compendium, View.Export]);
+export const ViewSchema = z.enum([View.Setup, View.Editor, View.Timeline, View.Story, View.Compendium, View.Table, View.Export]);
 export const CanvasToolSchema = z.enum(['inspect', 'pan', 'measure']);
 export const SidebarTabSchema = z.enum(['events', 'regions']);
 export const TimelineTabSchema = z.enum(['matrix', 'flow', 'manage', 'milestones', 'alerts']);

@@ -25,7 +25,8 @@ import {
 } from '../services/compendium';
 import { STARTER_RULES, STARTER_RULE_CATEGORIES } from '../data/starterRules';
 import { findChaptersMentioning } from '../services/storyChapters';
-import { ConfirmRequest, Modal, Tabs } from './ui';
+import { ConfirmRequest, Modal } from './ui';
+import { Glyph, itemGlyph } from './rpg';
 import { ImageField, ImageGalleryField } from './ImageField';
 import {
   AddIcon,
@@ -111,48 +112,22 @@ const CompendiumView: React.FC<Props> = ({
   const filtersActive = Boolean(filters.search || (tab === 'items' ? filters.itemTag : filters.ruleCategoryId || filters.ruleStatus !== 'all'));
 
   return (
-    <div className="w-full max-w-[1440px] mx-auto px-4 pb-6">
-      <div className="bg-slate-900/85 border border-slate-800 rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-bold text-white">{t('Compendium')}</h2>
-            <p className="text-sm text-slate-400">
-              {t('{items} items · {rules} rules ({active} active)', {
-                items: items.length,
-                rules: rules.length,
-                active: rules.filter((r) => r.isActive).length,
-              })}
-            </p>
-          </div>
-          <Tabs<CompendiumTab>
-            label={t('Compendium')}
-            value={tab}
-            onChange={(id) => onUiChange({ compendiumTab: id })}
-            items={[
-              {
-                id: 'items',
-                label: (
-                  <span className="flex items-center gap-1.5">
-                    <PackageIcon /> {t('Items')}
-                  </span>
-                ) as unknown as string,
-                badge: <span className="font-mono text-xs text-slate-400 tabular-nums">{items.length}</span>,
-              },
-              {
-                id: 'rules',
-                label: (
-                  <span className="flex items-center gap-1.5">
-                    <ScrollIcon /> {t('Rules')}
-                  </span>
-                ) as unknown as string,
-                badge: <span className="font-mono text-xs text-slate-400 tabular-nums">{rules.length}</span>,
-              },
-            ]}
-          />
+    <div className="w-full h-full p-3 lg:p-5 lg:pl-1">
+      <div className="panel lg:h-full flex flex-col">
+        <div className="px-6 pt-4 pb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+          <Glyph name={tab} className="w-9 h-9 text-sky-400" />
+          <h1 className="text-[2.1rem] leading-none text-slate-50">{tab === 'items' ? t('Items') : t('Rules')}</h1>
+          <p className="text-sm text-slate-400">
+            {t('{items} items · {rules} rules ({active} active)', {
+              items: items.length,
+              rules: rules.length,
+              active: rules.filter((r) => r.isActive).length,
+            })}
+          </p>
         </div>
 
         {/* Filter bar */}
-        <div className="px-5 py-3 border-b border-slate-800 flex flex-wrap items-center gap-2">
+        <div className="px-6 pb-4 border-b border-slate-700/70 flex flex-wrap items-center gap-2">
           <label className="relative flex-grow min-w-[200px] max-w-sm">
             <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500">
               <SearchIcon />
@@ -241,8 +216,8 @@ const CompendiumView: React.FC<Props> = ({
           </button>
         </div>
 
-        <div className="flex flex-col lg:flex-row min-h-[60vh]">
-          <aside className="lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-800 p-4">
+        <div className="flex flex-col lg:flex-row flex-grow min-h-0">
+          <aside className="lg:w-60 shrink-0 bg-slate-950/45 p-4 overflow-y-auto">
             {tab === 'items' ? (
               <LabelManager
                 title={t('Item tags')}
@@ -294,7 +269,7 @@ const CompendiumView: React.FC<Props> = ({
             )}
           </aside>
 
-          <section className="flex-grow min-w-0 p-4">
+          <section className="flex-grow min-w-0 p-5 overflow-y-auto">
             {tab === 'items' ? (
               <ItemsGrid mapData={mapData} items={filterItems(items, filters)} total={items.length} onOpen={setEditingItem} onAdd={() => setEditingItem('new')} />
             ) : (
@@ -494,7 +469,7 @@ const ItemsGrid: React.FC<{
   }
   if (items.length === 0) return <p className="text-sm text-slate-400 py-8 text-center">{t('No items match the filters.')}</p>;
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-4">
       {items.map((item) => {
         const carriers = findCharactersWithItem(mapData, item.id);
         return (
@@ -502,13 +477,13 @@ const ItemsGrid: React.FC<{
             key={item.id}
             type="button"
             onClick={() => onOpen(item)}
-            className="text-left flex flex-col justify-start bg-slate-950/60 border border-slate-800 hover:border-sky-600/70 rounded-lg overflow-hidden transition-colors"
+            className="group text-left flex flex-col justify-start"
           >
-            <div className="w-full aspect-[4/3] bg-slate-900 flex items-center justify-center">
-              {item.image ? <img src={item.image} alt="" className="w-full h-full object-cover" /> : <PackageIcon className="w-8 h-8 text-slate-700" />}
+            <div className="slot w-full aspect-square flex items-center justify-center text-[#dcb675] group-hover:text-[#ffe3a3] transition-colors">
+              {item.image ? <img src={item.image} alt="" className="w-full h-full object-cover" /> : <Glyph name={itemGlyph(item.name)} className="w-[56%] h-[56%] drop-shadow-[0_4px_5px_rgb(0_0_0/0.7)]" />}
             </div>
-            <div className="p-2.5 space-y-1">
-              <p className="text-sm font-semibold text-white truncate">{item.name}</p>
+            <div className="px-1 pt-2 space-y-1">
+              <p className="font-serif text-lg leading-5 font-bold text-white">{item.name}</p>
               <p className="text-xs text-slate-400 tabular-nums">
                 {[
                   item.price !== undefined ? t('Price {n}', { n: item.price }) : '',
@@ -519,14 +494,14 @@ const ItemsGrid: React.FC<{
               </p>
               <div className="flex flex-wrap gap-1 min-h-[1.25rem]">
                 {item.tags.slice(0, 3).map((tag) => (
-                  <span key={tag} className="px-1.5 py-0.5 text-[10px] rounded bg-slate-800 text-slate-300">
+                  <span key={tag} className="px-1.5 py-0.5 text-xs rounded bg-slate-800 text-slate-300">
                     {tag}
                   </span>
                 ))}
-                {item.tags.length > 3 && <span className="text-[10px] text-slate-500">+{item.tags.length - 3}</span>}
+                {item.tags.length > 3 && <span className="text-xs text-slate-500">+{item.tags.length - 3}</span>}
               </div>
               {carriers.length > 0 && (
-                <p className="text-[11px] text-emerald-300 truncate">
+                <p className="text-xs text-emerald-300 truncate">
                   {t('Carried by {names}', { names: carriers.map((c) => c.character.name).join(', ') })}
                 </p>
               )}
@@ -759,22 +734,22 @@ const RulesList: React.FC<{
               type="button"
               onClick={() => setCollapsed((c) => ({ ...c, [g.id]: !c[g.id] }))}
               aria-expanded={!collapsed[g.id]}
-              className="flex items-center gap-1.5 text-sm font-semibold text-slate-200 mb-2"
+              className="flex items-center gap-1.5 font-display text-2xl text-slate-100 mb-2"
             >
               {collapsed[g.id] ? <ChevronRightIcon /> : <ChevronDownIcon className="w-4 h-4" />}
               {g.title} <span className="font-mono text-xs text-slate-500 tabular-nums">{g.list.length}</span>
             </button>
             {!collapsed[g.id] && (
-              <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+              <div className="grid md:grid-cols-2 2xl:grid-cols-3 gap-4">
                 {g.list.map((rule) => (
                   <div
                     key={rule.id}
-                    className={`p-3 rounded-lg border flex flex-col gap-1.5 ${
+                    className={`paper p-4 rounded-sm flex flex-col gap-1.5 shadow-lg ${
                       rule.isActive ? 'bg-emerald-950/20 border-emerald-900/60' : 'bg-slate-950/50 border-slate-800 opacity-80'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <button type="button" onClick={() => onOpen(rule)} className="text-left text-sm font-semibold text-white hover:text-sky-300">
+                      <button type="button" onClick={() => onOpen(rule)} className="text-left font-display font-normal text-[1.45rem] leading-6 text-white hover:text-sky-300">
                         {rule.name}
                       </button>
                       <button
@@ -788,17 +763,17 @@ const RulesList: React.FC<{
                         <span className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-all ${rule.isActive ? 'left-[18px]' : 'left-0.5'}`} />
                       </button>
                     </div>
-                    <button type="button" onClick={() => onOpen(rule)} className="text-left text-xs text-slate-400 line-clamp-3">
+                    <button type="button" onClick={() => onOpen(rule)} className="text-left font-serif text-base leading-snug text-slate-200 line-clamp-4">
                       {rule.description || '—'}
                     </button>
                     <div className="flex flex-wrap gap-1 mt-auto">
                       {rule.categoryIds.map((id) => (
-                        <span key={id} className="px-1.5 py-0.5 text-[10px] rounded bg-slate-800 text-slate-300">
+                        <span key={id} className="px-1.5 py-0.5 text-xs rounded bg-slate-800 text-slate-300">
                           {catName.get(id) ?? id}
                         </span>
                       ))}
                       {rule.examples.length > 0 && (
-                        <span className="px-1.5 py-0.5 text-[10px] rounded text-slate-500">
+                        <span className="px-1.5 py-0.5 text-xs rounded text-slate-500">
                           {t('{n} examples', { n: rule.examples.length })}
                         </span>
                       )}
