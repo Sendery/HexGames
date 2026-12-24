@@ -7,7 +7,8 @@
  *   corner 0 is the lower-right one on pointy-top boards (same order as `getHexVertices`).
  * - Edge i joins corner i and corner i+1, and faces neighbour i (`NEIGHBOR_DIRECTIONS_*`).
  * - An edge has a SOCKET: `terrainA>terrainB`, read clockwise, plus an optional crossing feature
- *   (`+path`, `+river`), e.g. `grass>sand`, `grass>grass+path`.
+ *   (`+path`, `+river`, `+rampart` on grass; `+tunnel` through cave rock; `+hall` through dungeon wall),
+ *   e.g. `grass>sand`, `grass>grass+path`, `rock>rock+tunnel`.
  * - Two touching edges fit when one socket is the other one read backwards:
  *   `grass>sand` fits `sand>grass`; `grass>grass+path` only fits itself.
  * - Rotating a tile k steps moves corner i to corner i+k (clockwise, 60 degrees per step).
@@ -18,12 +19,12 @@
 
 export type TerrainId =
   | 'grass' | 'forest' | 'sand' | 'water' | 'temple' | 'abyss' | 'swamp'
-  | 'snow' | 'ice' | 'cave' | 'rock' | 'lava' | 'dungeon' | 'wall';
+  | 'snow' | 'ice' | 'cave' | 'rock' | 'lava' | 'dungeon' | 'wall' | 'peaks';
 
-export type EdgeFeature = 'path' | 'river';
+export type EdgeFeature = 'path' | 'river' | 'rampart' | 'tunnel' | 'hall';
 export type FluidId = 'none' | 'water' | 'lava' | 'swamp' | 'mist' | 'ice';
 export type TileFamily =
-  | 'vegetation' | 'islands' | 'temples' | 'caverns' | 'dungeon' | 'swamp' | 'frost' | 'roads' | 'landmarks';
+  | 'vegetation' | 'islands' | 'temples' | 'caverns' | 'dungeon' | 'swamp' | 'frost' | 'mountains' | 'roads' | 'corridors' | 'landmarks';
 
 export interface TerrainDef {
   id: TerrainId;
@@ -61,7 +62,18 @@ export const TERRAINS: Record<TerrainId, TerrainDef> = {
   lava: T('lava', 'Lava', 'cave', 'caverns', 'l', 0, false, 'lava', '#ff6a1c'),
   dungeon: T('dungeon', 'Dungeon floor', 'cave', 'dungeon', 'd', 1, false, 'none', '#7b7a80'),
   wall: T('wall', 'Dungeon wall', 'dungeon', 'dungeon', 'k', 0, true, 'none', '#34343c'),
+  peaks: T('peaks', 'Mountains', 'grass', 'mountains', 'p', 4, true, 'none', '#7d7266'),
 };
+/** What an edge feature runs through, and the letter it has in tile signatures. */
+export const EDGE_FEATURES: Record<EdgeFeature, { label: string; ground: TerrainId; letter: string; hint: string }> = {
+  path: { label: 'Path', ground: 'grass', letter: 'p', hint: 'Runs over grass.' },
+  river: { label: 'River', ground: 'grass', letter: 'r', hint: 'Runs over grass; a bridge carries a path across.' },
+  rampart: { label: 'City wall', ground: 'grass', letter: 'w', hint: 'Battlements over grass. Where a path crosses, a gate appears.' },
+  tunnel: { label: 'Cave tunnel', ground: 'rock', letter: 't', hint: 'A corridor dug through cave rock; it opens into any cave it meets.' },
+  hall: { label: 'Dungeon corridor', ground: 'wall', letter: 'h', hint: 'A corridor between dungeon walls; it opens into any room it meets.' },
+};
+export const EDGE_FEATURE_IDS = Object.keys(EDGE_FEATURES) as EdgeFeature[];
+
 export const TERRAIN_IDS = Object.keys(TERRAINS) as TerrainId[];
 
 export const terrainDepth = (id: TerrainId): number => {
@@ -164,11 +176,11 @@ const make = (
 };
 
 const PURE_VARIANTS: Record<TerrainId, number> = {
-  grass: 4, forest: 3, sand: 3, water: 2, temple: 3, abyss: 1, swamp: 2, snow: 3, ice: 2, cave: 3, rock: 2, lava: 2, dungeon: 3, wall: 1,
+  grass: 6, forest: 3, sand: 3, water: 2, temple: 3, abyss: 1, swamp: 2, snow: 3, ice: 2, cave: 4, rock: 3, lava: 2, dungeon: 4, wall: 1, peaks: 3,
 };
 
 /** Variants that catch the eye appear less often. */
-const RARE: Record<string, number> = { 'water-2': 0.12, 'sand-2': 0.3, 'sand-3': 0.5, 'snow-2': 0.35, 'grass-4': 0.5 };
+const RARE: Record<string, number> = { 'water-2': 0.12, 'sand-2': 0.3, 'sand-3': 0.5, 'snow-2': 0.35, 'grass-4': 0.5, 'grass-5': 0.35, 'grass-6': 0.3, 'cave-4': 0.5, 'rock-2': 0.4, 'rock-3': 0.1, 'dungeon-4': 0.2 };
 
 const pureTiles = TERRAIN_IDS.flatMap((id) =>
   Array.from({ length: PURE_VARIANTS[id] }, (_, v) =>
@@ -222,6 +234,64 @@ const roadTiles = [
   }),
 ];
 
+const wallPiece = (id: string, label: string, edges: number[], description: string, opts: Partial<TileDef> = {}) =>
+  make(id, label, 'roads', six('grass'), { features: edgesWith('rampart', edges), tags: ['rampart', 'fort'], description, walkable: false, blocksSight: true, ...opts });
+const gateOf = (edges: number[]) => ({ features: edgesWith('path', [1, 4], edgesWith('rampart', edges)), walkable: true, moveCost: 1, tags: ['rampart', 'fort', 'gate', 'path'] });
+
+const rampartTiles = [
+  wallPiece('rampart-end', 'City wall, end tower', [0], 'The wall stops at a round tower.'),
+  wallPiece('rampart-straight', 'City wall, straight', [0, 3], 'Battlements between two opposite edges.'),
+  wallPiece('rampart-tower', 'City wall with a tower', [0, 3], 'A straight wall with a tower in the middle.', { scene: 'rampart-tower', weight: 0.5 }),
+  wallPiece('rampart-curve', 'City wall, wide curve', [0, 2], 'Joins two edges with one between them. Six of them close a ring.'),
+  wallPiece('rampart-houses', 'City wall with houses', [0, 2], 'A wide curve with houses sheltered on the side of edge 1.', { scene: 'rampart-houses', weight: 0.8 }),
+  wallPiece('rampart-bend', 'City wall, tight bend', [0, 1], 'Joins two neighbouring edges.'),
+  wallPiece('rampart-fork', 'City wall, three ways', [0, 2, 4], 'Three walls meet at a tower.'),
+  wallPiece('rampart-gate', 'City gate, straight', [0, 3], 'A gatehouse: the path (edges 1 and 4) goes through the wall (edges 0 and 3).', gateOf([0, 3])),
+  wallPiece('rampart-gate-curve', 'City gate, wide curve', [0, 2], 'A gatehouse in a curved wall (edges 0 and 2); the path uses edges 1 and 4.', gateOf([0, 2])),
+];
+
+/**
+ * Corridors through solid ground. Every shape exists twice: `tunnel` (cave rock) and `hall` (dungeon wall).
+ * The mouths let a corridor end on an edge of solid ground that belongs to a room.
+ */
+const corridorSet = (feature: 'tunnel' | 'hall', name: string, solid: TerrainId, floor: TerrainId) => {
+  const family: TileFamily = 'corridors';
+  const open = { walkable: true, moveCost: 1, blocksSight: false };
+  const shape = (id: string, label: string, edges: number[], description: string, extra: Partial<TileDef> = {}) =>
+    make(`${feature}-${id}`, `${name}, ${label}`, family, six(solid), { ...open, features: edgesWith(feature, edges), tags: ['corridor', feature, floor], description, ...extra });
+  const mouth = (pattern: CornerPattern, edge: number) =>
+    make(`${feature}-mouth-${pattern}-${edge}`, `${name}, mouth`, family,
+      [0, 1, 2, 3, 4, 5].map((i) => ((CORNER_PATTERNS[pattern].corners as readonly number[]).includes(i) ? solid : floor)),
+      { ...open, features: edgesWith(feature, [edge]), tags: ['corridor', feature, 'mouth'], description: `The corridor (edge ${edge}) opens into a room. ${TERRAINS[solid].label} on ${CORNER_PATTERNS[pattern].hint}.` });
+  return [
+    shape('end', 'dead end', [0], 'The corridor ends in a small chamber.'),
+    shape('straight', 'straight', [0, 3], 'Joins two opposite edges.'),
+    shape('curve', 'wide curve', [0, 2], 'Joins two edges with one between them.'),
+    shape('bend', 'tight bend', [0, 1], 'Joins two neighbouring edges.'),
+    shape('fork', 'fork', [0, 2, 4], 'Three exits, evenly spread, around a small chamber.'),
+    shape('tee-left', 'junction (left)', [0, 1, 3], 'A straight corridor with an exit next to edge 0.'),
+    shape('tee-right', 'junction (right)', [0, 2, 3], 'A straight corridor with an exit next to edge 3.'),
+    shape('trident', 'trident', [0, 1, 2], 'Three neighbouring exits.'),
+    shape('cross', 'crossroads', [0, 1, 3, 4], 'Two corridors that cross.'),
+    shape('hub', 'six ways', [0, 1, 2, 3, 4, 5], 'A chamber with an exit on every edge.'),
+    ...(feature === 'tunnel'
+      ? [
+          shape('mine', 'mine rails', [0, 3], 'Rails and a cart full of ore.', { scene: 'tunnel-mine', weight: 0.45 }),
+          shape('web', 'cobwebs', [0, 2], 'A giant spider waits behind its webs.', { scene: 'tunnel-web', weight: 0.15 }),
+        ]
+      : [
+          shape('door', 'door', [0, 3], 'An iron-bound door across the corridor.', { scene: 'hall-door', weight: 0.35, blocksSight: true, tags: ['corridor', feature, floor, 'door'] }),
+          shape('stairs', 'stairs down', [0], 'The corridor ends in stairs that go down.', { scene: 'hall-stairs', weight: 0.8, tags: ['corridor', feature, floor, 'stairs'] }),
+          shape('trap', 'spike trap', [0, 3], 'Pressure plates and spikes across the corridor.', { scene: 'hall-trap', weight: 0.15, moveCost: 2, tags: ['corridor', feature, floor, 'trap', 'danger'] }),
+        ]),
+    ...([['side', 0], ['half', 0], ['half', 1], ['wide', 0], ['wide', 1], ['wide', 2], ['cove', 1], ['cove', 2], ['pass', 0], ['fork', 0], ['fork', 1], ['hookl', 0], ['hookr', 2]] as [CornerPattern, number][]).map(([p, e]) => mouth(p, e)),
+  ];
+};
+const corridorTiles = [
+  ...corridorSet('tunnel', 'Cave tunnel', 'rock', 'cave'),
+  ...corridorSet('hall', 'Dungeon corridor', 'wall', 'dungeon'),
+];
+
 const landmark = (
   id: string, label: string, terrain: TerrainId, description: string,
   tags: string[], opts: Partial<TileDef> = {}
@@ -272,15 +342,36 @@ const landmarkTiles = [
   landmark('frozen-pines', 'Snowy pines', 'snow', 'Pine trees loaded with snow.', ['nature', 'cover'], { blocksSight: true }),
   landmark('ice-spires', 'Ice spires', 'ice', 'Blue ice spikes.', ['magic', 'cover'], { moveCost: 3 }),
   landmark('mountain', 'Snowy peak', 'snow', 'A mountain that cannot be crossed.', ['height'], { walkable: false, blocksSight: true }),
+  landmark('city', 'Walled city', 'grass', 'Seen from far above: walls, towers and dozens of roofs. Its gates open to edges 0 and 3.', ['settlement', 'fort', 'overview'], { ...pathTo([0, 3]), blocksSight: true }),
+  landmark('town', 'Crowded town', 'grass', 'Houses on every corner around a well: fills the inside of your own city walls.', ['settlement'], { moveCost: 2, blocksSight: true }),
+  landmark('market', 'Market square', 'grass', 'Stalls with striped awnings around a fountain.', ['settlement', 'trade']),
+  landmark('cathedral', 'Cathedral', 'grass', 'A great church with two spires.', ['settlement', 'holy'], { blocksSight: true }),
+  landmark('arena', 'Arena', 'grass', 'A ring of stone stands around the sand. Its gates open to edges 0 and 3.', ['boss'], pathTo([0, 3])),
+  landmark('lake', 'Lake', 'grass', 'A lake with reeds and a rowing boat.', ['rest', 'nature'], { fluid: 'water', living: ['waves', 'wind'], moveCost: 3 }),
+  landmark('pyramid', 'Pyramid', 'sand', 'A golden-tipped pyramid with a dark door.', ['height', 'boss'], { moveCost: 2, blocksSight: true }),
+  landmark('lighthouse', 'Lighthouse', 'sand', 'A striped tower with a lamp that burns all night.', ['light', 'pirates'], { blocksSight: true }),
+  landmark('pier', 'Harbour', 'sand', 'A pier with a moored ship. The sea is on edge 0.', ['pirates', 'ship', 'settlement'], { corners: ['water', 'water', 'sand', 'sand', 'sand', 'sand'] }),
+  landmark('mine', 'Mine entrance', 'grass', 'Rails come out of the mountain on edges 0 to 1; the way in faces edge 4.', ['travel', 'loot'], { corners: ['peaks', 'peaks', 'peaks', 'grass', 'grass', 'grass'] }),
+  landmark('dragon-lair', 'Dragon lair', 'peaks', 'A red dragon asleep on its gold, high on a summit.', ['boss', 'danger', 'loot', 'height']),
+  landmark('ice-palace', 'Ice palace', 'snow', 'Six frozen towers around a blue keep.', ['fort', 'boss', 'magic'], { blocksSight: true }),
+  landmark('sunken-ruins', 'Sunken ruins', 'swamp', 'A drowned courtyard with a rune that still glows.', ['magic', 'cover'], { moveCost: 2 }),
+  landmark('abyss-bridge', 'Bridge over the abyss', 'temple', 'A stone bridge with blue torches between edges 0 and 3.', ['bridge', 'light'], { corners: ['temple', 'temple', 'abyss', 'temple', 'temple', 'abyss'] }),
+  landmark('floating-shrine', 'Floating shrine', 'abyss', 'An island with a small temple, hanging over the void.', ['magic', 'height'], { walkable: false }),
+  landmark('lava-bridge', 'Bridge over lava', 'cave', 'A stone bridge with torches between edges 0 and 3.', ['bridge', 'fire'], { corners: ['cave', 'cave', 'lava', 'cave', 'cave', 'lava'] }),
+  landmark('spider-nest', 'Spider nest', 'cave', 'Cocoons, a web and its owner.', ['danger', 'boss'], { moveCost: 2 }),
+  landmark('goblin-camp', 'Goblin camp', 'cave', 'Hide tents and skulls on poles around a fire.', ['danger', 'fire', 'settlement']),
+  landmark('throne-room', 'Throne room', 'dungeon', 'A carpet between columns leads to the throne.', ['boss', 'cover']),
+  landmark('prison', 'Prison', 'dungeon', 'Two rows of cells.', ['cover', 'undead']),
+  landmark('summoning', 'Summoning circle', 'dungeon', 'A burning pentagram around a horned skull.', ['magic', 'fire', 'boss']),
 ];
 
-export const TILES: TileDef[] = [...pureTiles, ...mixedTiles, ...roadTiles, ...landmarkTiles];
+export const TILES: TileDef[] = [...pureTiles, ...mixedTiles, ...roadTiles, ...rampartTiles, ...corridorTiles, ...landmarkTiles];
 export const TILE_BY_ID: ReadonlyMap<string, TileDef> = new Map(TILES.map((t) => [t.id, t]));
 
 export const TILE_FAMILIES: { id: TileFamily; label: string }[] = [
   { id: 'vegetation', label: 'Vegetation' }, { id: 'islands', label: 'Islands' }, { id: 'temples', label: 'Temples' },
   { id: 'caverns', label: 'Caverns' }, { id: 'dungeon', label: 'Dungeon' }, { id: 'swamp', label: 'Swamp' },
-  { id: 'frost', label: 'Frost' }, { id: 'roads', label: 'Paths and rivers' }, { id: 'landmarks', label: 'Landmarks' },
+  { id: 'frost', label: 'Frost' }, { id: 'mountains', label: 'Mountains' }, { id: 'roads', label: 'Paths, rivers and walls' }, { id: 'corridors', label: 'Corridors' }, { id: 'landmarks', label: 'Landmarks' },
 ];
 
 /** Free-standing objects that can be put on any hex and appear or vanish on demand. */

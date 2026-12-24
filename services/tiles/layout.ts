@@ -2,7 +2,7 @@ import type { HexOrientation, MapData, TilePlacement } from '../../types';
 import { generateHexGrid, NEIGHBOR_DIRECTIONS_ODD_Q, NEIGHBOR_DIRECTIONS_ODD_R } from '../hexCore';
 import type { Hex } from '../../types';
 import {
-  EdgeFeature, socketOf, TERRAINS, TERRAIN_IDS, terrainDepth, TerrainId, TileDef, TILES, TILE_BY_ID, terrainsBlend, reverseSocket,
+  EDGE_FEATURES, EdgeFeature, socketOf, TERRAINS, TERRAIN_IDS, terrainDepth, TerrainId, TileDef, TILES, TILE_BY_ID, terrainsBlend, reverseSocket,
 } from './catalog';
 
 /**
@@ -68,7 +68,7 @@ export const rotated = <X,>(six: readonly X[], rot: number): X[] => six.map((_, 
 export const placedSockets = (def: TileDef, rot: number): string[] => rotated(def.sockets, rot);
 
 const signature = (corners: readonly TerrainId[], features: readonly (EdgeFeature | null)[]) =>
-  corners.map((c, i) => `${TERRAINS[c].letter}${features[i]?.[0] ?? '-'}`).join('');
+  corners.map((c, i) => `${TERRAINS[c].letter}${features[i] ? EDGE_FEATURES[features[i]!].letter : '-'}`).join('');
 
 export interface TileFit { tile: string; rot: number }
 

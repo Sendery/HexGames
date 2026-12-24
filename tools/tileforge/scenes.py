@@ -40,7 +40,7 @@ class Stage:
 
     def clear(self, x, y, r):
         """Is there room for something of radius r (paths, rivers, reserved areas, other props)?"""
-        for k in ("path", "river"):
+        for k in ("path", "river", "rampart"):
             if self.o[k] is not None and float(self.grid(k, x, y)) < .17 + r * .8:
                 return False
         if self.reserve and np.hypot(x - self.reserve[0], y - self.reserve[1]) < self.reserve[2] + r:
@@ -82,7 +82,7 @@ def grass_cover(S, terrain="grass", density=5200, colors=GRASS, h=.05):
     if S.o["child"] is not None:
         sd = S.grid("sd", p[:, 0], p[:, 1]) * (1 if S.o["child"] == terrain else -1)
         keep &= sd > S.rng.uniform(-.015, .05, n)
-    for k, w in (("path", .15), ("river", .2)):
+    for k, w in (("path", .15), ("river", .2), ("rampart", .15)):
         if S.o[k] is not None:
             keep &= S.grid(k, p[:, 0], p[:, 1]) > w + S.rng.uniform(-.03, .03, n)
     if S.reserve:
@@ -104,8 +104,16 @@ def dress_grass(S, sparse=False):
         S.put(bush(S.rng.uniform(.06, .1), S.rng), *p)
     for p in S.spots((2 if v != 3 else 5) * k, .05, "grass", .1, .08):
         S.put(rock(S.rng.uniform(.02, .045), STONE, S.rng, 1), *p)
-    for p in S.spots({1: 1, 2: 1, 3: 2, 4: 4}.get(v, 1) * (k if pure else 1), .06, "grass", .16, .1):
+    for p in S.spots({1: 1, 2: 1, 3: 2, 4: 4, 5: 0, 6: 0}.get(v, 1) * (k if pure else 1), .06, "grass", .16, .1):
         S.put(flowers(S.rng.integers(4, 11), .06, S.rng), *p)
+    if pure and v == 5:       # a stand of trees
+        for p in S.spots(6, .13, "grass", .15):
+            S.put(tree(S.rng.uniform(.12, .19), S.rng, [OAK, OAK2, JUNGLE][S.rng.integers(3)]) if S.rng.random() < .7 else pine(.15, S.rng), *p)
+    if pure and v == 6:       # an outcrop
+        for p in S.spots(3, .12, "grass", .2):
+            for k in range(5):
+                S.put(rock(S.rng.uniform(.04, .1), STONE * S.rng.uniform(.8, 1), S.rng, 2, 1.0), *(p + S.rng.normal(size=2) * .07))
+            S.put(bush(.07, S.rng), *(p + .1))
     if pure and v == 2:
         for p in S.spots(1, .19, "grass", .24):
             S.put(tree(.19, S.rng, OAK2), *p)
@@ -245,6 +253,10 @@ def dress_cave(S):
     if pure or S.o["child"] == "rock":
         for p in S.spots({1: 2, 2: 5, 3: 2}.get(S.variant, 2), .06, "cave", .1, .06):
             S.put(stalagmite(S.rng.uniform(.03, .055), S.rng.uniform(.1, .2), S.rng), *p)
+    if pure and S.variant == 4:      # broken ground
+        for p in S.spots(5, .1, "cave", .12):
+            for k in range(4):
+                S.put(rock(S.rng.uniform(.03, .085), rgb("#6d6159") * S.rng.uniform(.8, 1.2), S.rng, 2), *(p + S.rng.normal(size=2) * .06))
     if (pure and S.variant == 3) or (S.o["child"] == "rock" and S.rng.random() < .5):
         for p in S.spots(1, .06, "cave", .16, .07):
             for _ in range(5):
@@ -253,18 +265,160 @@ def dress_cave(S):
 
 
 def dress_rock(S):
-    for p in S.spots(5, .07, "rock", .05, .06):
-        S.put(rock(S.rng.uniform(.03, .08), rgb("#6b5d55"), S.rng, 2, .8, .34), *p, dz=-.02)
     if S.o["child"] == "rock":
-        for _ in range(500):      # rubble at the foot of the wall
+        n = 0
+        for _ in range(900):      # rubble at the foot of the cliff
             p = S.rng.uniform(-.9, .9, 2)
-            if -.07 < float(S.grid("sd", *p)) < .0 and max(p @ edge_dir(i) for i in range(6)) < AP - .04:
-                S.put(rock(S.rng.uniform(.015, .05), rgb("#6c5f57"), S.rng, 1), *p)
-                if len(S.parts) > 60:
+            if -.075 < float(S.grid("sd", *p)) < .0 and max(p @ edge_dir(i) for i in range(6)) < AP - .04:
+                S.put(rock(S.rng.uniform(.012, .042), rgb("#8a7866") * S.rng.uniform(.7, 1.1), S.rng, 1), *p)
+                n += 1
+                if n > 44:
                     break
     if S.o["child"] is None and S.variant == 2:
         for p in S.spots(2, .1, "rock", .2):
             S.put(crystal(.09, S.rng, rgb("#8f7bff"), 6), *p)
+    if S.o["child"] is None and S.variant == 3:      # a crack with fire far below
+        d = np.abs(S.o["y"] * .8 + S.o["x"] * .5 + (S.o["f"].n(2.4, 110, 3) - .5) * .7)
+        r = np.hypot(S.o["x"], S.o["y"])
+        k = np.clip((.045 * np.clip(1 - r / .6, 0, 1) ** .5 - d) / .012, 0, 1) * (r < .6)
+        S.o["h"] = S.o["h"] - k * .3
+        paint(S, k, rgb("#ff7a1e"))
+        S.o["glow"] = np.maximum(S.o["glow"], k * .9)
+
+
+def dress_peaks(S):
+    if S.reserve:
+        return
+    for _ in range(160):       # pines climb the lower slopes
+        p = S.rng.uniform(-.85, .85, 2)
+        if max(p @ edge_dir(i) for i in range(6)) > AP - .06 or S.kind(*p, .03) != "peaks" or not S.clear(*p, .05) or S.z(*p) > .36:
+            continue
+        S.put(pine(S.rng.uniform(.045, .075), S.rng), *p)
+        S.taken.append((*p, .04))
+
+
+def masonry(points, S, c, h=.2, w=.105, z=None):
+    """A battlemented wall along a polyline."""
+    pts = np.asarray(points)
+    along = np.r_[0, np.cumsum(np.hypot(*np.diff(pts, axis=0).T))]
+    n = max(2, int(round(along[-1] / .062)))
+    q = np.stack([np.interp(np.linspace(0, along[-1], n + 1), along, pts[:, k]) for k in (0, 1)], 1)
+    parts = []
+    for i, (a, b) in enumerate(zip(q[:-1], q[1:])):
+        m, d = (a + b) / 2, b - a
+        L, an = np.hypot(*d), np.arctan2(d[1], d[0])
+        t = c * S.rng.uniform(.86, 1.1)
+        piece = [box(L * 1.12, w, h + .06, t, .004), box(L * 1.1, w * .55, .004, c * .72).move(z=h + .06)]
+        if i % 2 == 0:
+            piece += [box(L * .92, .02, .04, t * 1.15, .003).move(0, s * (w / 2 - .008), h + .06) for s in (-1, 1)]
+        parts.append(join(piece).rot(an).move(*m, -.02 if z is None else z))
+    return join(parts)
+
+
+WALLSTONE = rgb("#a59f94")
+
+
+def rampart(S):
+    """City walls: battlements along the axis, plus whatever the piece asks for."""
+    sc, R = S.spec["scene"], S.rng
+    lines = S.o["f"].lines("rampart", np.zeros(2), 0)
+    gate = "path" in S.spec["features"]
+    for p in lines:
+        if gate:
+            r = np.hypot(p[:, 0], p[:, 1])
+            mid = p[len(p) // 2] if len(lines) == 1 else np.zeros(2)
+            r = np.hypot(*(p - mid).T)
+            S.parts.append(masonry(p[(r > .14) & (np.arange(len(p)) < len(p) // 2)], S, WALLSTONE))
+            S.parts.append(masonry(p[(r > .14) & (np.arange(len(p)) > len(p) // 2)], S, WALLSTONE))
+            d = p[len(p) // 2 + 1] - p[len(p) // 2 - 1]
+            an = np.arctan2(d[1], d[0])
+            u = d / np.hypot(*d)
+            for s in (-1, 1):
+                S.put(tower(.08, .36, WALLSTONE, R, rgb("#3d5a86")), *(mid + u * s * .2), r=.12)
+            S.parts.append(join([box(.3, .13, .09, WALLSTONE * .95, .006).move(z=.2), *[box(.03, .02, .035, WALLSTONE * 1.15).move(x, y, .29) for x in (-.06, 0, .06) for y in (-.045, .045)],
+                                 *[box(.008, .012, .2, IRON).move(x, -.02) for x in np.linspace(-.07, .07, 6)]]).rot(an).move(*mid))
+        else:
+            S.parts.append(masonry(p, S, WALLSTONE))
+    if gate:
+        return
+    exits = sum(f == "rampart" for f in S.spec["features"])
+    if exits == 1:
+        S.put(tower(.13, .3, WALLSTONE, R), 0, 0, r=.17)
+        S.put(flag(.2, rgb("#c8322f"), R, .16), 0, 0, dz=.3)
+    elif exits > 2 or sc == "rampart-tower":
+        p = lines[0][len(lines[0]) // 2] if exits == 2 else np.zeros(2)
+        S.put(tower(.15, .38, WALLSTONE, R, rgb("#3d5a86") if exits == 2 else None), *p, r=.2)
+        if exits > 2:
+            S.put(brazier(.06, R, h=.04), *p, dz=.4)
+    if sc == "rampart-houses":
+        roofs = ["#b04a2e", "#c2703a", "#8f3f2f", "#5d6f7d", "#b5542f"]
+        inner = edge_dir(1)
+        for k in range(300):
+            p = R.uniform(-.75, .75, 2)
+            if p @ inner < .28 or max(p @ edge_dir(i) for i in range(6)) > AP - .1 or not S.clear(*p, .13):
+                continue
+            S.put(house(R.uniform(.18, .24), .14, R, rgb(roofs[R.integers(5)])), *p, a=R.uniform(0, 3), r=.12)
+
+
+def corridor_things(S):
+    """What stands in tunnels and halls."""
+    sc, R, f = S.spec["scene"], S.rng, S.o["f"]
+    kind = "tunnel" if "tunnel" in S.spec["features"] else "hall"
+    line = f.lines(kind, np.zeros(2), .07 if kind == "tunnel" else 0)[0]
+    if sc == "tunnel-mine":
+        seg = np.hypot(*np.diff(line, axis=0).T)
+        along = np.r_[0, np.cumsum(seg)]
+        at = lambda t: A([np.interp(t, along, line[:, k]) for k in (0, 1)])
+        for t in np.arange(.02, along[-1], .075):
+            p, q = at(t), at(t + .01)
+            an = np.arctan2(*(q - p)[::-1])
+            S.put(box(.03, .19, .014, WOOD * R.uniform(.7, 1.1)), *p, a=an)
+        for s in (-1, 1):
+            pts = []
+            for t in np.linspace(0, along[-1], 26):
+                p, q = at(t), at(t + .01)
+                u = (q - p) / (np.hypot(*(q - p)) + 1e-9)
+                e = p + A([-u[1], u[0]]) * .06 * s
+                pts.append((*e, S.z(*np.clip(e, -.95, .95)) + .024))
+            S.parts.append(tube(pts, .0075, rgb("#8f939b"), 5))
+        p, q = at(along[-1] * .56), at(along[-1] * .57)
+        cart = join([box(.2, .13, .09, IRON * 1.3, .008).move(z=.03), box(.17, .1, .004, rgb("#1a1614")).move(z=.12)] + [rock(R.uniform(.018, .032), rgb(R.choice(["#f2c24a", "#59c8ff", "#8a7866"])), R, 1).move(*R.uniform([-.07, -.035], [.07, .035]), .125) for _ in range(16)] + [cyl(.028, .012, IRON, 12).rot(1.57, "x").move(x, y, .03) for x in (-.06, .06) for y in (-.065, .077)])
+        S.put(cart, *p, a=np.arctan2(*(q - p)[::-1]), dz=.02, r=.1)
+        for s in (-1, 1):       # timber frame
+            pass
+    if sc == "tunnel-web":
+        for k in range(3):
+            c = line[len(line) // 2] * .5 + R.normal(size=2) * .06
+            sp = [A([np.cos(a), np.sin(a)]) for a in np.linspace(0, TAU, 9)[:-1] + R.uniform(0, 1)]
+            z = S.z(*c) + .1 + .05 * k
+            for r in sp:
+                S.parts.append(between((*c, z), (*(c + r * .26), z + .1), .002, .002, rgb("#e8edf2"), 4))
+            for t in (.07, .13, .19, .25):
+                S.parts += [between((*(c + sp[i] * t), z + t * .38), (*(c + sp[(i + 1) % 8] * t), z + t * .38), .0016, .0016, rgb("#dfe6ec"), 4) for i in range(8)]
+        body = join([ball(.06, rgb("#1c1518"), 2).scale(1.2, 1, .8).move(-.05, 0, .06), ball(.035, rgb("#2c2024"), 2).move(.035, 0, .05)] + [ball(.007, rgb("#ff3b2a"), 1, (0, 0, 1)).move(.062, y, .068) for y in (-.014, 0, .014)] + [tube([(.02, 0, .05), (.02 + np.cos(a) * .08, np.sin(a) * .08, .11), (.02 + np.cos(a) * .16, np.sin(a) * .16, .0)], [.008, .006, .003], rgb("#1c1518"), 5) for a in (.5, 1.1, 1.8, 2.4, -.5, -1.1, -1.8, -2.4)])
+        S.put(body, *(line[len(line) // 2]), dz=.02, a=R.uniform(0, 6), r=.14)
+    if sc == "hall-door":
+        c = rgb("#7f7c85")
+        a = np.arctan2(*edge_dir(0)[::-1])
+        S.put(join([box(.12, .09, .52, c * 1.12, .012).move(0, y) for y in (-.19, .19)] + [box(.12, .42, .06, c * 1.2, .012).move(z=.5), box(.06, .32, .5, WOOD)] + [box(.09, .058, .012, WOOD2 * (.8 + .1 * (k % 3))).move(0, -.145 + k * .058, .562) for k in range(6)] + [box(.11, .02, .02, IRON).move(0, y, .562) for y in (-.1, .1)] + [ball(.02, GOLD, 2).move(0, 0, .58)]), a=a, r=.2)
+    if sc == "hall-stairs":
+        a = np.arctan2(*edge_dir(0)[::-1])
+        S.put(join([box(.056, .3, .02 + .0 * k, STONE2 * (1.15 - k * .13)).move(.12 - k * .055, 0, -.012 - k * .045) for k in range(7)]), a=a, dz=.03, r=.24)
+        x, y = S.o["x"], S.o["y"]
+        u, v = x * np.cos(a) + y * np.sin(a), -x * np.sin(a) + y * np.cos(a)
+        hole = ((u < .15) & (u > -.24) & (np.abs(v) < .15)).astype(float)
+        S.o["h"] = S.o["h"] - hole * .42
+        paint(S, hole, rgb("#0a090c"))
+        for s in (-1, 1):
+            S.parts.append(box(.42, .035, .05, STONE2, .006).move(-.05, s * .17, .05).rot(a))
+    if sc == "hall-trap":
+        for k, p in enumerate(line[4:-4:4]):
+            S.put(box(.13, .13, .008, rgb("#8d2f2a") if k % 3 == 1 else rgb("#6f6d78"), .004), *p, dz=.008, a=np.arctan2(*edge_dir(0)[::-1]))
+        for s in (-.13, 0, .13):
+            u = edge_dir(0)
+            nrm = A([-u[1], u[0]])
+            S.parts += [cone(.014, .13, IRON * 1.7, 6).move(*(u * s + nrm * t), .05) for t in np.linspace(-.12, .12, 5)]
+        S.taken.append((0, 0, .2))
 
 
 def dress_lava(S):
@@ -284,8 +438,11 @@ def dress_dungeon(S):
                 a = S.rng.uniform(0, 6)
                 S.parts.append(between((q[0], q[1], .07), (q[0] + np.cos(a) * .07, q[1] + np.sin(a) * .07, .07), .006, .006, BONE, 6))
             S.put(skull(.032, S.rng), *p, a=S.rng.uniform(0, 6))
+    if pure and S.variant == 4:      # a mosaic
+        for r, c in ((.36, "#8f7a4e"), (.33, "#3b4a63"), (.24, "#8f7a4e"), (.215, "#6b2b33")):
+            S.put(cyl(r, .004, rgb(c), 40), dz=.004 + (.4 - r) * .02)
+        S.put(join([Mesh([(0, 0, 0), (np.cos(a) * .2, np.sin(a) * .2, 0), (np.cos(a + .39) * .08, np.sin(a + .39) * .08, 0)], [[0, 1, 2]], rgb("#d6b866")) for a in np.linspace(0, TAU, 9)[:-1]] + [Mesh([(0, 0, 0), (np.cos(a - .39) * .08, np.sin(a - .39) * .08, 0), (np.cos(a) * .2, np.sin(a) * .2, 0)], [[0, 1, 2]], rgb("#9c7d3b")) for a in np.linspace(0, TAU, 9)[:-1]]), dz=.016)
     if pure and S.variant == 3:
-        g = A([[0, 0]])
         S.parts.append(join([cyl(.13, .004, rgb("#0c0b0f"), 24), *[box(.012, .26 * (1 - (k / 4) ** 2 * .7), .012, IRON).move(x=k * .035) for k in range(-3, 4)], lathe([(.13, 0), (.13, .02), (.16, .02), (.165, 0)], STONE2, 24, smooth=False)]).move(.1, -.05, .055))
 
 
@@ -307,7 +464,13 @@ def wall_torches(S, terrain):
 
 
 def dress(S):
-    for t in sorted(set(S.spec["corners"])):
+    feats = set(S.spec["features"])
+    if "rampart" in feats:
+        rampart(S)
+    if feats & {"tunnel", "hall"}:
+        corridor_things(S)
+    ground = set(S.spec["corners"]) | ({"cave"} if "tunnel" in feats else set()) | ({"dungeon"} if "hall" in feats else set())
+    for t in sorted(ground):
         if t == "forest":
             forest_trees(S)
         elif t != "wall":
@@ -492,20 +655,27 @@ def lm_watchtower(S):
 
 
 def lm_hill(S):
+    """A flat-topped crag: grass above, cliffs all round, a path of steps up the south side."""
     R = S.rng
     f = S.o["f"]
-    d = np.hypot(S.o["x"], S.o["y"]) + (f.n(2.4, 92, 3) - .5) * .3
-    t = np.clip((.66 - d) / .66, 0, 1)
-    step = np.floor(t * 3) / 3 + np.clip((t * 3 % 1) * 2.4 - 1.4, 0, 1) / 3
-    up = (t * .3 + step * .7) * .8
-    S.o["h"] = S.o["h"] + up
-    gy, gx = np.gradient(S.o["h"], S.o["g"][1] - S.o["g"][0])
-    sl = np.clip((np.hypot(gx, gy) - 1.1) / .9, 0, 1)
-    from ground import ramp
-    paint(S, sl, ramp(f.n(9, 93), [(0, "#5a5148"), (.6, "#8f8373"), (1, "#b5a78f")]))
-    S.taken.append((0, 0, .12))
-    for p in S.spots(9, .07, "grass", .1):
-        S.put(rock(R.uniform(.03, .08), rgb("#8f8373"), R, 2), *p)
+    from ground import ramp, smooth
+    x, y = S.o["x"], S.o["y"]
+    a = np.arctan2(y, x)
+    d = np.hypot(x, y) + (f.n(2.6, 92, 3) - .5) * .32 + np.abs((a * 2.2 + f.n(3, 94) * 2) % 1 - .5) * .05
+    h = .2 * smooth(.63, .56, d) + .26 * smooth(.43, .37, d) + .12 * smooth(.62, .1, d)
+    S.o["h"] = S.o["h"] + h
+    gy, gx = np.gradient(h, S.o["g"][1] - S.o["g"][0])
+    sl = smooth(.9, 1.9, np.hypot(gx, gy))
+    band = .5 + .5 * np.sin(S.o["h"] * 95 + f.n(6, 95) * 5)
+    paint(S, sl, ramp(.55 * f.n(9, 93) + .4 * band, [(0, "#4d443c"), (.5, "#8b7d6b"), (1, "#c9b99d")]))
+    S.o["sway"] = S.o["sway"] * (1 - sl)
+    for k in range(9):
+        t = k / 8
+        S.put(box(.15, .05, .03, STONE * R.uniform(.9, 1.1), .004), .06 + t * .02, -.68 + t * .36, r=.05)
+    for p in S.spots(12, .05, "grass", .1):
+        S.put(rock(R.uniform(.025, .07), rgb("#94866f"), R, 2), *p)
+    S.put(tree(.15, R, OAK2), .05, .12, r=.16)
+    S.put(pine(.1, R), -.18, .02, r=.1)
     for p in S.spots(5, .08, "grass", .1):
         S.put(pine(R.uniform(.07, .1), R), *p)
 
@@ -737,9 +907,17 @@ def lm_mushrooms(S):
 
 def lm_stalagmites(S):
     R = S.rng
-    for r, n in ((.12, 5), (.08, 9), (.05, 12)):
-        for p in S.spots(n, r, "cave", r + .03):
-            S.put(stalagmite(r, r * R.uniform(3, 4.6), R), *p)
+    from ground import smooth
+    d = np.hypot(S.o["x"], S.o["y"]) + (S.o["f"].n(2.6, 111) - .5) * .5
+    paint(S, smooth(.6, .3, d), rgb("#3f3a3c"), .55)
+    for r, n in ((.13, 5), (.08, 9), (.045, 16)):
+        for p in S.spots(n, r * .9, "cave", r + .03):
+            m = stalagmite(r, r * R.uniform(2.6, 3.8), R, rgb("#b09a82") * R.uniform(.8, 1.15))
+            t = np.clip(m.v[:, 2:3] / (r * 3), 0, 1)
+            m.c = np.clip(m.c * (.4 + .75 * t), 0, 1)
+            S.put(m, *p)
+    for p in S.spots(3, .06, "cave", .12):
+        S.put(crystal(.05, R, rgb("#59e0ff"), 5), *p)
 
 
 def lm_cave_pool(S):
@@ -936,6 +1114,373 @@ def lm_mountain(S):
         S.put(pine(.085, R, snow=True), *p)
 
 
+ROOFS = ["#b04a2e", "#c2703a", "#8f3f2f", "#5d6f7d", "#b5542f", "#7a4a35", "#a8452c"]
+
+
+def houses(S, n, inside, size=.12, edge=.1, roofs=ROOFS):
+    """Pack little houses wherever `inside(p)` allows."""
+    R = S.rng
+    got, held, S.reserve = 0, S.reserve, None
+    for _ in range(n * 90):
+        if got >= n:
+            break
+        p = R.uniform(-.85, .85, 2)
+        s = size * R.uniform(.85, 1.2)
+        if not inside(p) or max(p @ edge_dir(i) for i in range(6)) > AP - edge or not S.clear(*p, s * .62):
+            continue
+        S.put(house(s * 1.35, s, R, rgb(roofs[R.integers(len(roofs))]) * R.uniform(.85, 1.1), h=s * R.uniform(.7, 1.2)), *p, a=np.arctan2(p[1], p[0]) + (1.57 if R.random() < .6 else 0), r=s * .62)
+        got += 1
+    S.reserve = held
+
+
+def church(R, s=1.0, roof=rgb("#4f6a86"), c=rgb("#d8ccb2")):
+    m = join([box(.36, .15, .16, c, .004), gable(.36, .15, .11, .16, roof, R), box(.13, .32, .15, c, .004).move(.05), gable(.32, .13, .09, .15, roof, R).rot(1.57).move(.05),
+              tower(.06, .34, c, R, roof).move(-.2), ball(.012, GOLD, 1).move(-.2, 0, .5), ball(.05, roof * 1.25, 2).scale(1, 1, .8).move(.05, 0, .26), ball(.012, GOLD, 1).move(.05, 0, .31)])
+    m.v = m.v * s
+    return m
+
+
+def ring(r, n=40, a0=0.0, a1=TAU):
+    return [(np.cos(a) * r, np.sin(a) * r) for a in np.linspace(a0, a1, n)]
+
+
+def lm_city(S):
+    """Seen from far above: a whole walled town on one hex."""
+    R = S.rng
+    dirt(S, .68, "#b09a74", .9)
+    e = np.arctan2(*edge_dir(0)[::-1])
+    for k in (0, 1):
+        S.parts.append(masonry(ring(.63, 30, e + .2 + k * np.pi, e + np.pi - .2 + k * np.pi), S, WALLSTONE, .13, .06, .02))
+        for s in (-1, 1):
+            a = e + k * np.pi + s * .2
+            S.put(tower(.06, .24, WALLSTONE, R, rgb("#3d5a86")), np.cos(a) * .63, np.sin(a) * .63, r=.07)
+    for k in range(6):
+        a = e + .52 + TAU * k / 6
+        S.put(tower(.05, .2, WALLSTONE, R), np.cos(a) * .63, np.sin(a) * .63, r=.06)
+    n = A([-np.sin(e), np.cos(e)])
+    S.put(church(R, .95), *(n * .27), a=e, r=.2)
+    S.put(OBJ["well"](R).scale(.09), *(n * -.2), r=.08)
+    S.put(tower(.085, .36, WALLSTONE * 1.05, R, rgb("#a63d34")), *(n * -.42 + edge_dir(0) * .1), r=.11)
+    houses(S, 90, lambda p: np.hypot(*p) < .54, .084)
+    houses(S, 7, lambda p: np.hypot(*p) > .72, .09, .07)
+    for p in S.spots(7, .06, "grass", .08):
+        S.put(tree(R.uniform(.06, .09), R), *p)
+
+
+def lm_town(S):
+    """Dense streets to fill the inside of your own walls."""
+    R = S.rng
+    dirt(S, 1.2, "#ab9672", .8)
+    S.put(OBJ["well"](R).scale(.13), 0, 0, r=.16)
+    houses(S, 26, lambda p: True, .155, .09)
+    for p in S.spots(5, .05, "grass", .08):
+        S.put(tree(.07, R), *p)
+
+
+def lm_market(S):
+    R = S.rng
+    dirt(S, .62, "#b5a27c", .9)
+    S.put(lathe([(.13, 0), (.13, .05), (.11, .05), (.105, .02), (.03, .02), (.03, .12), (.06, .13), (.0, .15)], STONE * 1.1, 20), r=.17)
+    S.put(cyl(.105, .004, rgb("#3f9fbe"), 20, (.6, 0, 0)), dz=.035)
+    cs = ["#c23b32", "#2f7d8c", "#d49a2a", "#6a4c9c", "#3f8a4a", "#b8562c"]
+    for k in range(9):
+        a = TAU * k / 9 + .2
+        x, y = np.cos(a) * .42, np.sin(a) * .42
+        c = rgb(cs[k % 6])
+        awn = [box(.026, .17, .006, c if i % 2 else rgb("#f1e8d4")).rot(.0).move(-.078 + i * .026, 0, .13 + .0 * i) for i in range(7)]
+        S.put(join(awn + [box(.17, .05, .05, WOOD).move(0, -.07)] + [cyl(.006, .13, DARKWOOD, 5).move(i, j) for i in (-.075, .075) for j in (-.07, .07)] + [ball(.013, rgb(R.choice(["#d9432f", "#e8b12e", "#6fae3a"])), 1).move(R.uniform(-.07, .07), -.105 + R.uniform(-.01, .01), .055) for _ in range(9)]), x, y, a=a + 1.57, r=.13)
+    for p in S.spots(6, .06, "grass", .12):
+        S.put(crate(.06, R) if R.random() < .5 else barrel(.03, .07, R), *p, a=R.uniform(0, 3))
+    houses(S, 8, lambda p: np.hypot(*p) > .62, .15, .09)
+
+
+def lm_cathedral(S):
+    R = S.rng
+    dirt(S, .6, "#a99d84", .9)
+    S.put(church(R, 2.35, rgb("#4a6b74")), 0, 0, a=.0, r=.5)
+    for x, y in ((-.47, .2), (-.47, -.2)):
+        S.put(tower(.09, .8, rgb("#d8ccb2"), R, rgb("#4a6b74")), x, y, r=.12)
+    for p in S.spots(6, .09, "grass", .1):
+        S.put(tree(.1, R), *p)
+
+
+def lm_arena(S):
+    R = S.rng
+    c = rgb("#cbb894")
+    dirt(S, .66, "#b09a74", .8)
+    for k, (r, h) in enumerate(((.6, .3), (.53, .24), (.46, .18), (.39, .12))):
+        S.put(lathe([(r, -.02), (r, h), (r - .075, h), (r - .075, -.02)], c * (1.05 - .07 * k), 48, smooth=False))
+    S.put(cyl(.33, .012, rgb("#dcc48c"), 40), dz=.0)
+    for k in range(24):
+        a = TAU * k / 24
+        S.parts.append(box(.05, .035, .06, c * 1.12, .004).move(.575).rot(a).move(z=.33))
+        S.parts.append(box(.16, .012, .01, c * .6).move(.46).rot(a).move(z=.2 + (k % 2) * .0))
+    a = np.arctan2(*edge_dir(0)[::-1])
+    for s in (0, np.pi):
+        S.parts.append(box(.3, .1, .16, rgb("#2a211a")).move(.48).rot(a + s).move(z=.17))
+    for k in range(4):
+        S.put(flag(.2, rgb("#c8322f"), R, .15), np.cos(k * 1.57 + .5) * .56, np.sin(k * 1.57 + .5) * .56, dz=.32)
+    S.put(rock(.04, STONE2, R, 1), .1, .08)
+    S.taken.append((0, 0, .62))
+
+
+def lm_lake(S):
+    R = S.rng
+    from ground import ramp, smooth
+    f = S.o["f"]
+    d = np.hypot(S.o["x"], S.o["y"] * 1.15) + (f.n(2.2, 112, 3) - .5) * .42
+    paint(S, smooth(.66, .58, d), ramp(f.n(9, 113), [(0, "#a88d5b"), (1, "#d9c08a")]))
+    w = smooth(.575, .555, d)
+    t = np.clip((.57 - d) / .42, 0, 1)
+    paint(S, w, ramp(t, [(0, "#7fd6c4"), (.25, "#46b0b8"), (.6, "#1f8099"), (1, "#125a7c")]))
+    S.o["h"] = S.o["h"] * (1 - w) - .04 * w
+    S.o["fluid"] = np.maximum(S.o["fluid"], w * np.clip(t + .08, 0, 1))
+    S.o["sway"] = S.o["sway"] * (1 - smooth(.66, .58, d))
+    S.taken.append((0, 0, .55))
+    S.put(OBJ["rowboat"](R).scale(.13), .1, .05, a=.8, dz=.03)
+    for k in range(7):
+        a = R.uniform(0, 6.28)
+        reeds(S, A([np.cos(a), np.sin(a) * .87]) * .54, 30, .1)
+    for p in S.spots(7, .09, "grass", .1):
+        S.put(tree(R.uniform(.09, .13), R), *p)
+
+
+def lm_pyramid(S):
+    R = S.rng
+    c = rgb("#d9b56c")
+    n = 13
+    for k in range(n):
+        r = .52 * (1 - k / n)
+        S.put(join([box(r * 2, r * 2, .05, c * (.82 + .3 * k / n) * (1.06 if k % 2 else .97), .006)]), dz=.045 * k - .01)
+    S.put(_pyr(.05, .08, GOLD), dz=.045 * n)
+    S.put(join([box(.12, .16, .12, c * .8, .006).move(0, -.55), box(.07, .02, .08, rgb("#1a120a")).move(0, -.635)]))
+    for x, y, r in ((.62, .4, .12), (-.62, .42, .09)):
+        for k in range(4):
+            S.put(box(2 * r * (1 - k / 4), 2 * r * (1 - k / 4), .05, c * (.9 + .06 * k), .004), x, y, dz=.045 * k)
+    S.taken.append((0, 0, .7))
+
+
+def lm_lighthouse(S):
+    R = S.rng
+    for k in range(16):
+        a = TAU * k / 16
+        S.put(rock(R.uniform(.06, .12), rgb("#7e7a72"), R, 2), np.cos(a) * .3, np.sin(a) * .3)
+    S.put(cyl(.27, .08, STONE, 24, bevel=.02), r=.32)
+    for k in range(6):
+        S.put(cyl(.15 - k * .012, .13, rgb("#c8372f") if k % 2 else rgb("#f1ece0"), 22), dz=.08 + k * .13)
+    S.put(join([cyl(.12, .02, IRON, 20), cyl(.06, .09, rgb("#fff0a8"), 14, (0, 0, 1)).move(z=.02), cone(.09, .07, rgb("#c8372f"), 16).move(z=.11)]), dz=.86)
+    S.put(house(.2, .14, R, rgb("#5d6f7d")), .38, -.2, a=.5, r=.14)
+
+
+def lm_pier(S):
+    """Boats and planks between the beach (edge 3 side) and the sea."""
+    R = S.rng
+    u = (edge_dir(0) * 1.0)
+    a = np.arctan2(u[1], u[0])
+    planks = [box(.05, .15, .02, WOOD2 * R.uniform(.7, 1.15), .003).move(x, 0, .07) for x in np.arange(-.15, .72, .055)]
+    planks += [box(.05, .4, .02, WOOD2 * R.uniform(.7, 1.15), .003).move(x, 0, .07) for x in (.68, .735)]
+    posts = [cyl(.018, .16, DARKWOOD, 7).move(x, y, -.03) for x in np.arange(-.1, .72, .2) for y in (-.085, .085)]
+    S.parts.append(join(planks + posts).rot(a))
+    n = A([-u[1], u[0]])
+    S.parts.append(ship(.55, R).rot(a).move(*(u * .38 + n * .27), .0))
+    S.parts.append(OBJ["rowboat"](R).scale(.13).rot(a + .2).move(*(u * .3 - n * .2), .0))
+    S.taken += [(*(u * t), .1) for t in (-.1, .1, .3)]
+    for x, y, an in ((-.3, .3, .4), (-.32, -.3, -.3)):
+        p = u * x + n * y
+        S.put(house(.26, .17, R, rgb("#5d6f7d")), *p, a=a + an, r=.17)
+    for k in range(6):
+        p = u * R.uniform(-.3, -.12) + n * R.uniform(-.18, .18)
+        S.put(crate(.055, R) if k % 2 else barrel(.03, .07, R), *p)
+
+
+def lm_mine(S):
+    """The way into the mountain: a timber mouth with rails."""
+    R = S.rng
+    a = np.arctan2(*edge_dir(4)[::-1])
+    dirt(S, .3, "#86735a", .9)
+    S.put(join([box(.3, .34, .3, rgb("#6d6156"), .03).move(-.18), box(.02, .2, .19, rgb("#0b090a")).move(-.02), *[box(.05, .04, .24, WOOD).move(.0, y) for y in (-.12, .12)], box(.06, .32, .045, WOOD2).move(0, 0, .23), box(.012, .2, .22, rgb("#0b090a")).move(.0)]), a=a, r=.2)
+    S.parts.append(join([box(.02, .16, .012, WOOD * R.uniform(.7, 1.1)).move(x) for x in np.arange(.03, .5, .055)] + [box(.5, .012, .016, rgb("#8f939b")).move(.27, y, .01) for y in (-.05, .05)] + [box(.15, .11, .08, IRON * 1.3, .006).move(.33, 0, .03)] + [rock(.024, GOLD, R, 1).move(.33 + R.uniform(-.05, .05), R.uniform(-.03, .03), .11) for _ in range(9)]).rot(a).move(0, 0, .06))
+    S.taken += [(np.cos(a) * t, np.sin(a) * t, .12) for t in (.2, .4)]
+
+
+def dragon(R, s, c=rgb("#8f1f24")):
+    belly = rgb("#d98a3a")
+    pts = [(-.62, .1, .06), (-.42, -.02, .1), (-.2, .03, .16), (0, 0, .2), (.2, -.02, .24), (.34, .04, .32), (.45, .02, .36)]
+    m = [tube(pts, [.01, .035, .07, .1, .075, .05, .045], c, 10), ball(.085, c * 1.15, 2).scale(1.4, .8, .7).move(.54, .02, .38), cone(.012, .1, BONE, 6).rot(-1.9, "y").move(.48, .05, .42), cone(.012, .1, BONE, 6).rot(-1.9, "y").move(.48, -.01, .42)]
+    m += [ball(.012, rgb("#ffe04a"), 1, (0, 0, 1)).move(.545, y, .415) for y in (-.02, .06)]
+    for i in range(10):
+        t = i / 9 * 5.9
+        k = int(t)
+        p = A(pts[k]) * (1 - t + k) + A(pts[min(k + 1, 6)]) * (t - k)
+        m.append(cone(.016, .05, belly, 4).move(p[0], p[1], p[2] + .04 + .05 * np.sin(i / 9 * 3.1)))
+    for sd in (-1, 1):
+        root = A([.06, .06 * sd, .27])
+        tips = [A([.32, .52 * sd, .42]), A([.08, .68 * sd, .36]), A([-.18, .6 * sd, .3]), A([-.36, .4 * sd, .26]), A([-.28, .1 * sd, .2])]
+        for i, (a, b) in enumerate(zip(tips[:-1], tips[1:])):
+            mid = (a + b) / 2 * A([.86, .86, 1]) + root * A([.14, .14, 0])
+            for u, v in ((a, mid), (mid, b)):
+                tri = [[0, 1, 2]] if sd > 0 else [[0, 2, 1]]
+                m.append(Mesh([root, u, v], tri, np.clip(A([c * .75, c * 1.5, c * 1.25]), 0, 1), (0, .25, 0)))
+        m += [between(tuple(root), tuple(t), .02, .006, c * .8, 6) for t in tips[:4]]
+    g = join(m)
+    g.v = g.v * s
+    return g
+
+
+def lm_dragon_lair(S):
+    """A dragon asleep on its peak."""
+    R = S.rng
+    from ground import smooth
+    d = np.hypot(S.o["x"], S.o["y"]) + (S.o["f"].n(3, 114) - .5) * .12
+    k = smooth(.5, .36, d)
+    S.o["h"] = S.o["h"] * (1 - k) + .42 * k
+    paint(S, k, rgb("#6d6259") * (.6 + .8 * S.o["f"].n(9, 115))[..., None])
+    S.put(coins(170, .2, R, .05), .1, -.12)
+    S.put(dragon(R, 1.0), 0, 0, a=.7)
+    for q in R.normal(size=(6, 2)) * .2:
+        S.put(skull(.03, R), *q)
+
+
+def lm_ice_palace(S):
+    R = S.rng
+    c = rgb("#a9dcef")
+    S.put(cyl(.5, .05, c * .85, 6, bevel=.03), r=.55)
+    for k in range(6):
+        a = TAU * k / 6
+        S.put(tower(.075, .34, c, R, rgb("#6fb6e2")), np.cos(a) * .42, np.sin(a) * .42, dz=.04)
+        S.parts.append(masonry([(np.cos(a) * .42, np.sin(a) * .42), (np.cos(a + TAU / 6) * .42, np.sin(a + TAU / 6) * .42)], S, c, .18, .05, .08))
+    S.put(tower(.16, .55, c * 1.05, R, rgb("#4f9fd6")), dz=.05)
+    S.put(crystal(.09, R, rgb("#8fe6ff"), 7, .6), .26, .05, dz=.05)
+    S.put(crystal(.08, R, rgb("#8fe6ff"), 7, .6), -.2, -.16, dz=.05)
+
+
+def lm_sunken_ruins(S):
+    R = S.rng
+    from ground import smooth
+    d = np.maximum(np.abs(S.o["x"]), np.abs(S.o["y"])) + (S.o["f"].n(5, 116) - .5) * .16
+    k = smooth(.5, .46, d)
+    tiles_ = (np.minimum(np.abs((S.o["x"] * 7) % 1 - .5), np.abs((S.o["y"] * 7) % 1 - .5)) < .46).astype(float)
+    S.o["h"] = S.o["h"] * (1 - k) + .035 * k
+    paint(S, k, rgb("#7d8468") * (.55 + .8 * S.o["f"].n(8, 117))[..., None] * (.6 + .4 * tiles_)[..., None], .9)
+    S.o["fluid"] = S.o["fluid"] * (1 - k)
+    for x, y, b in ((-.4, -.4, 0), (.4, -.4, 1), (-.4, .4, 1), (.4, .4, 0), (0, -.42, 1), (0, .42, 0)):
+        S.put(column(.055, .4, rgb("#8d947a"), R, bool(b)), x, y, r=.09)
+    S.put(fallen_column(.05, .42, rgb("#8d947a"), R), .08, .14, a=.7, r=.15)
+    S.put(rune_ring(.17, rgb("#7dff9a"), .9), -.08, -.12, dz=.012)
+    for _ in range(9):
+        S.put(leaves((0, 0, 0), .07, 90, .018, JUNGLE, R, .3, .3), *R.normal(size=2) * .35)
+
+
+def span(S, c, fire=False):
+    """A stone bridge from edge 0 to edge 3."""
+    R = S.rng
+    a = np.arctan2(*edge_dir(0)[::-1])
+    parts = []
+    for i, x in enumerate(np.arange(-.84, .85, .07)):
+        z = .06 + .1 * np.cos(x * 1.7)
+        parts += [box(.066, .3, .09, c * R.uniform(.8, 1.12), .006).move(x, 0, z - .07)] + [box(.066, .035, .05, c * R.uniform(.95, 1.2), .006).move(x, s * .155, z + .02) for s in (-1, 1)]
+    for x in (-.5, 0, .5):
+        for s in (-1, 1):
+            parts.append(join([box(.075, .075, .2, c * 1.1, .01), flame(.03, .08, R, n=12, blue=not fire).move(z=.2)]).move(x, s * .17, .05 + .1 * np.cos(x * 1.7)))
+    S.parts.append(join(parts).rot(a))
+
+
+def lm_abyss_bridge(S):
+    span(S, SANDSTONE)
+
+
+def lm_lava_bridge(S):
+    span(S, rgb("#6d625c"), True)
+
+
+def lm_floating_shrine(S):
+    """An island that hangs over the void."""
+    R = S.rng
+    isle = rock(.46, rgb("#7d6a52"), R, 3, .4, .18)
+    top = isle.v[:, 2] > .02
+    isle.c = np.where(top[:, None], rgb("#6f9438") * R.uniform(.8, 1.2, (len(isle.v), 1)), isle.c)
+    S.parts.append(isle.move(0, 0, -.12))
+    S.parts.append(join([cyl(.24, .04, SANDSTONE, 24, bevel=.01), *[column(.03, .24, SANDSTONE, R).move(np.cos(k * TAU / 6) * .19, np.sin(k * TAU / 6) * .19, .03) for k in range(6)], crystal(.07, R, rgb("#b46bff"), 6, .7).move(z=.05), rune_ring(.13, rgb("#c78bff"), 1).move(z=.045)]).move(0, 0, .05))
+    S.parts.append(tree(.11, R).move(.3, .12, .02))
+    S.parts.append(tree(.09, R, JUNGLE).move(-.28, -.14, .02))
+    for k in range(9):
+        a, r = TAU * k / 9, R.uniform(.55, .74)
+        S.parts.append(rock(R.uniform(.03, .08), rgb("#7d6a52"), R, 2).move(np.cos(a) * r, np.sin(a) * r, R.uniform(-.3, -.05)))
+
+
+def lm_spider_nest(S):
+    R = S.rng
+    from ground import smooth
+    d = np.hypot(S.o["x"], S.o["y"]) + (S.o["f"].n(4, 118) - .5) * .25
+    paint(S, smooth(.6, .35, d), rgb("#cfd3d6"), .5)
+    for k in range(7):
+        p = R.normal(size=2) * .27
+        S.put(ball(R.uniform(.06, .1), rgb("#e8e6dc"), 3, (0, 0, .06)).scale(1, .8, 1.1), *p, dz=.04, r=.09)
+    for a in np.linspace(0, TAU, 13)[:-1]:
+        q = A([np.cos(a), np.sin(a)])
+        S.parts.append(between((*(q * .72), .05), (*(q * .06), .3), .003, .003, rgb("#eef2f4"), 4))
+    for r in (.14, .24, .34, .44, .55):
+        S.parts += [between((np.cos(a) * r, np.sin(a) * r, .32 - r * .37), (np.cos(a + TAU / 12) * r, np.sin(a + TAU / 12) * r, .32 - r * .37), .0024, .0024, rgb("#e3e9ec"), 4) for a in np.linspace(0, TAU, 13)[:-1]]
+    legs = [tube([(0, 0, .1), (np.cos(a) * .17, np.sin(a) * .17, .24), (np.cos(a) * .32, np.sin(a) * .32, .02)], [.018, .013, .005], rgb("#2a1c22"), 6) for a in (.45, 1.0, 1.75, 2.4, -.45, -1.0, -1.75, -2.4)]
+    S.put(join(legs + [ball(.13, rgb("#3a2029"), 3).scale(1.25, 1, .8).move(-.13, 0, .13), ball(.07, rgb("#2a1c22"), 2).move(.06, 0, .12)] + [box(.09, .02, .004, rgb("#d0342c")).rot(s).move(-.14, 0, .236) for s in (.7, -.7)] + [ball(.012, rgb("#ff4a2a"), 1, (0, 0, 1)).move(.115, y, .15) for y in (-.03, -.01, .01, .03)]), .05, -.02, a=.9, dz=.25)
+
+
+def lm_goblin_camp(S):
+    R = S.rng
+    S.put(campfire(.1, R), 0, 0, r=.17)
+    for a, c in ((.4, "#6b5a3a"), (1.9, "#5d4a33"), (3.5, "#70603f"), (5.0, "#58482f")):
+        x, y = np.cos(a) * .45, np.sin(a) * .45
+        S.put(join([cone(.19, .26, rgb(c), 9)] + [between((np.cos(b) * .19, np.sin(b) * .19, 0), (-np.cos(b) * .03, -np.sin(b) * .03, .32), .009, .006, BONE, 5) for b in np.linspace(0, TAU, 8)[:-1]] + [box(.07, .02, .1, rgb("#120d0a")).move(0, -.15)]), x, y, a=a - 1.57, r=.2)
+    for a in np.linspace(0, TAU, 7)[:-1] + 1.1:
+        S.put(join([cyl(.01, .26, DARKWOOD, 5), skull(.03, R).move(z=.26)]), np.cos(a) * .7, np.sin(a) * .7, r=.05)
+    for p in S.spots(5, .05, "cave", .1):
+        S.put(crate(.07, R), *p, a=R.uniform(0, 3))
+
+
+def lm_throne_room(S):
+    R = S.rng
+    S.put(carpet(.95, .24, rgb("#7e2230")), a=0, dz=.012)
+    S.put(steps(3, .3, .2, .035, rgb("#8d8a94"), R, blocks=False), .42, 0, r=.32)
+    t = OBJ["throne"](R).rot(-1.57).scale(.17)
+    S.put(t, .45, 0, dz=.1)
+    for x in (-.5, -.15, .18):
+        for s in (-1, 1):
+            S.put(column(.05, .42, rgb("#96939d"), R), x, s * .34, r=.08)
+    for s in (-1, 1):
+        S.put(brazier(.055, R), .62, s * .26, r=.08)
+        S.put(flag(.3, rgb("#7e2230"), R, .14), -.32, s * .42)
+
+
+def lm_prison(S):
+    R = S.rng
+    bar = lambda L: join([box(L, .018, .018, IRON).move(z=.3), box(L, .018, .018, IRON).move(z=.02)] + [cyl(.008, .3, IRON * 1.2, 5).move(x) for x in np.linspace(-L / 2, L / 2, int(L / .045))])
+    w = rgb("#77747e")
+    for k in range(3):
+        x = -.42 + k * .42
+        for s in (-1, 1):
+            S.put(join([box(.03, .36, .32, w, .004).move(-.21, 0), box(.03, .36, .32, w, .004).move(.21, 0), box(.45, .04, .32, w * 1.1, .004).move(0, .18), bar(.4).move(0, -.18)]).rot(0 if s > 0 else np.pi), x, s * .36)
+            S.put(box(.14, .07, .03, WOOD, .004), x - .08, s * .45)
+            if (k + (s > 0)) % 2:
+                S.put(skull(.028, R), x + .08, s * .34, a=R.uniform(0, 6))
+    S.taken.append((0, 0, .7))
+    for x in (-.2, .22):
+        S.put(join([cyl(.03, .2, IRON, 8), flame(.03, .08, R, n=10).move(z=.2)]), x, 0)
+
+
+def lm_summoning(S):
+    """A demon gate drawn in blood and fire."""
+    R = S.rng
+    S.put(cyl(.46, .008, rgb("#241a1e"), 48), dz=.006)
+    S.put(rune_ring(.43, rgb("#ff4a22"), 1, 22, w=.02), dz=.016)
+    S.put(rune_ring(.3, rgb("#ff4a22"), 1, 14, w=.012), dz=.016)
+    t = [A([np.cos(a), np.sin(a)]) * .41 for a in np.linspace(0, TAU, 6)[:-1] + .3]
+    for i in range(5):
+        p, q = t[i], t[(i + 2) % 5]
+        S.parts.append(box(np.hypot(*(q - p)), .014, .001, rgb("#ff5a2a"), m=(0, 0, 1)).rot(np.arctan2(*(q - p)[::-1])).move(*((p + q) / 2), .078))
+        S.put(join([cyl(.028, .12, rgb("#e9dfc4"), 10), flame(.022, .06, R, n=8).move(z=.12)]), *(t[i] * 1.32), r=.05)
+    S.put(skull(.07, R), 0, 0, dz=.02, a=.4)
+
+
 def lm_bridge(S):
     a = np.arctan2(*edge_dir(1)[::-1])
     R = S.rng
@@ -1106,7 +1651,8 @@ def _cloth(R):
 
 # --- entry points ---------------------------------------------------------------------------------
 
-RESERVE = dict(village=0, castle=.6, camp=.36, watchtower=.27, windmill=.26, farm=0, hill=0, meadow=0, graveyard=0)
+RESERVE = dict(village=0, castle=.6, camp=.36, watchtower=.27, windmill=.26, farm=0, hill=0, meadow=0, graveyard=0, city=.66, lighthouse=0, arena=.64, market=0, town=0, cathedral=0, lake=0)
+RESERVE["dragon-lair"] = .5
 RESERVE["standing-stones"] = .25
 
 
@@ -1117,9 +1663,10 @@ def tile(spec, seed):
         r = RESERVE.get(sc, 0)
         S.reserve = (0, 0, r) if r else None
         ps = len(S.parts)
-        lm = globals()["lm_" + sc.replace("-", "_")]
-        lm(S)
-        S.reserve = (0, 0, r) if r else ((0, 0, .001) if sc not in ("bridge", "mouth") else None)
+        lm = globals().get("lm_" + sc.replace("-", "_"))
+        if lm:
+            lm(S)
+        S.reserve = (0, 0, r) if r else ((0, 0, .001) if sc not in ("bridge", "mouth") and lm else None)
     dress(S) if sc != "farm" else grass_farm(S)
     return join([to_mesh(S.o)] + S.parts)
 

@@ -4,13 +4,13 @@ The rule that makes borders seamless: on an edge, everything depends only on the
 crossing feature and the distance |s| to the middle of the edge. Inside the tile it may do anything.
 """
 import numpy as np
-from scipy.ndimage import distance_transform_edt, map_coordinates
+from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
 from mesh import Mesh, rgb
 
 AP = 3 ** .5 / 2          # apothem
 EXT = 1.05                # half size of the square that is modelled
 PARENT = dict(forest="grass", sand="grass", water="sand", temple="grass", abyss="temple", swamp="grass", snow="grass",
-              ice="snow", cave="grass", rock="cave", lava="cave", dungeon="cave", wall="dungeon")
+              ice="snow", cave="grass", rock="cave", lava="cave", dungeon="cave", wall="dungeon", peaks="grass")
 
 
 def corner(i, r=1.0):
@@ -124,11 +124,9 @@ class Field:
         sd = np.clip(sd, -.5, .5)
         return np.clip(self.mix(sd, lambda i: edge(i) - .5), -.5, .5)
 
-    def line_distance(self, feature, center=None):
-        """Distance to the axis of a path or river, plus the exits."""
+    def lines(self, feature, end=None, sway=.07):
+        """Axes of a path, river, corridor or rampart as polylines. `end` is where a single exit stops."""
         exits = [i for i, f in enumerate(self.features) if f == feature]
-        if not exits:
-            return None
         lines = []
         if len(exits) == 2:
             a, b = (edge_mid(e, 1.06) for e in exits)
@@ -140,15 +138,22 @@ class Field:
             p = (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * c0 + 3 * (1 - t) * t ** 2 * c1 + t ** 3 * b
             if gap == 3:      # a gentle S, otherwise long roads look ruled
                 nrm = np.array([-edge_dir(exits[0])[1], edge_dir(exits[0])[0]])
-                p = p + nrm * (np.sin(t * np.pi * 2) * .07 * np.sin(t * np.pi) ** 1)
+                p = p + nrm * (np.sin(t * np.pi * 2) * sway * np.sin(t * np.pi) ** 1)
             lines.append(p)
         else:
             for e in exits:
                 a = edge_mid(e, 1.06)
-                end = np.zeros(2) if len(exits) > 1 else edge_dir(e) * .08
+                stop = np.zeros(2) if len(exits) > 1 else edge_dir(e) * .08 if end is None else end
                 t = np.linspace(0, 1, 24)[:, None]
                 bend = np.array([-edge_dir(e)[1], edge_dir(e)[0]]) * .06
-                lines.append(a * (1 - t) + end * t + bend * np.sin(t * np.pi) ** 2 * (1 if e % 2 else -1))
+                lines.append(a * (1 - t) + stop * t + bend * np.sin(t * np.pi) ** 2 * (1 if e % 2 else -1) * (sway > 0))
+        return lines
+
+    def line_distance(self, feature, end=None, sway=.07):
+        """Distance to the nearest of those axes; None when nothing crosses the tile."""
+        lines = self.lines(feature, end, sway)
+        if not lines:
+            return None
         best = np.full(self.x.shape, 9.0)
         for p in lines:
             for q, r in zip(p[:-1], p[1:]):
@@ -317,14 +322,20 @@ def t_cave(f, sd):
 
 
 def t_rock(f, sd):
-    # big broken blocks that carry on across the borders
-    tint, joint, _ = voronoi(f, 22, f.seed + 11, .2)
-    n, m = f.n(5, 26, 4), f.n(15, 28, 3)
-    big = f.n(1.9, 27, 3)
-    slope = smooth(0, .06, joint)
-    h = .36 + tint * .26 * slope + (big - .5) * .16 + (n - .5) * .1 - (1 - smooth(0, .016, joint)) * .07
-    c = ramp(.12 + tint * .42 + n * .3 + (m - .5) * .35, [(0, "#1d191d"), (.4, "#3d3537"), (.72, "#655751"), (1, "#93806f")])
-    return surf(h, c * (.55 + .45 * smooth(.0, .022, joint + (m - .5) * .012))[..., None])
+    # a solid massif: pale broken cliff along the edge, dark crags further in
+    tint, joint, _ = voronoi(f, 11, f.seed + 11, .3)
+    n, m, big = f.n(6, 26, 4), f.n(16, 28, 3), f.n(1.9, 27, 3)
+    split = f.mix(smooth(.42, .62, f.n(3.1, 30, 3)), lambda i: 0 * n, f.w2)      # only some of the joints are open cracks
+    fold = 1 - np.abs(2 * f.n(2.7, 29, 4) - 1)
+    crag = smooth(.72, .98, fold)
+    cliff = smooth(.0, .09, sd + (m - .5) * .02)
+    deep = smooth(.06, .27, sd)
+    step = np.floor((sd + (n - .5) * .05) / .034) % 2
+    h = .2 + .3 * cliff + (tint - .5) * .13 * smooth(0, .09, joint) + crag * .17 + (big - .5) * .16 + (n - .5) * .09 - smooth(.018, 0, joint) * .06 * split
+    rockc = ramp(.2 + tint * .22 + n * .45 + (m - .5) * .5 + crag * .3, [(0, "#1d1a1f"), (.35, "#3a3432"), (.65, "#63564d"), (1, "#8d7c6b")])
+    lip = ramp(.5 * n + .5 * m + .18 * step, [(0, "#5d4d42"), (.5, "#94806a"), (1, "#cdb899")])
+    c = lerp(rockc * (1 - .42 * deep)[..., None], lip, smooth(.13, .03, sd + (n - .5) * .07) * .8)
+    return surf(h, c * (.62 + .38 * np.maximum(smooth(0, .02, joint + (m - .5) * .014), 1 - split))[..., None])
 
 
 def t_lava(f, sd):
@@ -358,6 +369,37 @@ def t_wall(f, sd):
     return surf(h, c)
 
 
+def t_peaks(f, sd):
+    # every tile has its own summits; the ridges between them come from the nearest-summit rule
+    rng = np.random.default_rng(f.seed + 77)
+    n, m, big = f.n(5, 60, 4), f.n(15, 61, 3), f.n(1.5, 62, 3)
+    wx = f.x + (fbm(f.x * 2.6 + 9, f.y * 2.6, 63, 4) - .5) * .5
+    wy = f.y + (fbm(f.x * 2.6, f.y * 2.6 + 5, 64, 4) - .5) * .5
+    up = np.zeros_like(f.x)
+    spots = [(rng.uniform(-.12, .12), rng.uniform(-.12, .12), .62, 1.15)]
+    a0 = rng.uniform(0, 6.28)
+    for k in range(5):
+        a, r = a0 + k * 1.257 + rng.uniform(-.25, .25), rng.uniform(.42, .58)
+        spots.append((np.cos(a) * r, np.sin(a) * r, rng.uniform(.3, .44), rng.uniform(.5, .85)))
+    for px, py, r, top in spots:
+        d, a = np.hypot(wx - px, wy - py), np.arctan2(wy - py, wx - px)
+        crest = 1 - np.abs(np.sin(a * 2.5 + px * 40 + fbm(f.x * 3 + px * 9, f.y * 3, 65, 3) * 5))
+        up = np.maximum(up, np.clip(1 - d / r + (crest - .55) * .5 * smooth(.02, .3, d), 0, 1.1) * top)
+    foot = .16 + .22 * (1 - np.abs(2 * f.n(2.1, 66, 4) - 1))
+    rise = smooth(0, .26, sd + (n - .5) * .07)
+    h = .03 + rise * (foot + f.mix(up, lambda i: -.06 + .55 * fbm(np.abs(f.s[i]) * 3 + 2, 0 * f.x + 4, 67, 3), f.w3) + (n - .5) * .12)
+    c = ramp(.15 + .5 * n + .35 * (m - .5) + .25 * big, [(0, "#4b443f"), (.4, "#746a60"), (.7, "#9b8e7e"), (1, "#c0b29c")])
+    low = smooth(.42, .2, h + (n - .5) * .3)
+    c = lerp(c, ramp(n, [(0, "#45602a"), (1, "#8d9a50")]), low * .75)
+    # snow holds on the tops and in the folds, never on the steep faces
+    st = f.x[0, 1] - f.x[0, 0] if np.ndim(f.x) == 2 else 1
+    gy, gx = np.gradient(gaussian_filter(h, 2), st)
+    face = f.mix(np.hypot(gx, gy), lambda i: 1.6 + 0 * f.x, f.w3)
+    c = c * (1.2 - .42 * smooth(1.2, 4.2, face))[..., None]
+    c = lerp(c, ramp(m, [(0, "#cbd8e6"), (1, "#fbfdff")]), smooth(.7, .86, h + (n - .5) * .35 + (m - .5) * .15 - .09 * (face - 2)))
+    return surf(h, c)
+
+
 TERRAIN = {k[2:]: v for k, v in globals().items() if k.startswith("t_")}
 
 
@@ -366,7 +408,9 @@ def build(corners, features, seed, res=400):
     g = np.linspace(-EXT, EXT, res)
     x, y = np.meshgrid(g, g)
     f = Field(x, y, corners, features, seed)
-    kinds = sorted(set(corners), key=lambda k: depth(k))
+    # a corridor opens the floor terrain inside solid ground
+    dug = next((k for k in features if k in ("tunnel", "hall")), None)
+    kinds = sorted(set(corners) | ({"tunnel": {"cave"}, "hall": {"dungeon"}}[dug] if dug else set()), key=lambda k: depth(k))
     parent = kinds[0]
     child = kinds[1] if len(kinds) > 1 else None
     if child is None:
@@ -375,6 +419,8 @@ def build(corners, features, seed, res=400):
     else:
         amp = {"wall": .0, "dungeon": .08, "temple": .1, "abyss": .09}.get(child, .17)
         sd = f.child_distance(child, amp)
+        if dug:
+            sd = dig(f, sd, dug, child)
         A, B = TERRAIN[parent](f, sd * 0 + .5), TERRAIN[child](f, sd)
         out = transition(f, parent, child, sd, A, B)
     if parent in ("water", "ice", "lava", "abyss") and child is None:
@@ -412,8 +458,28 @@ def build(corners, features, seed, res=400):
         out["c"] = lerp(out["c"], dirt, k)
         out["h"] = out["h"] - k * .02 * (1 if river is None else 1)
         out["sway"] = out["sway"] * (1 - k)
-    out.update(f=f, sd=sd, parent=parent, child=child, path=path, river=river, x=x, y=y, g=g)
+    rampart = f.line_distance("rampart", sway=0)
+    if rampart is not None:       # trodden earth at the foot of the wall
+        k = smooth(.2, .1, rampart + (f.n(9, 45) - .5) * .06)
+        out["c"] = lerp(out["c"], ramp(f.n(14, 46), [(0, "#6f6246"), (1, "#a89770")]), k * .8)
+        out["sway"] = out["sway"] * (1 - k)
+    out.update(f=f, sd=sd, parent=parent, child=child, path=path, river=river, rampart=rampart, x=x, y=y, g=g)
     return out
+
+
+def dig(f, sd, feature, solid):
+    """Carve a corridor: the distance to solid ground shrinks to the distance to the corridor wall."""
+    rough = feature == "tunnel"
+    exits = sum(k == feature for k in f.features)
+    floor = [corner(i) for i, k in enumerate(f.corners) if k != solid]
+    end = np.mean(floor, 0) * (.9 if len(floor) < 3 else .6) if floor else np.zeros(2)
+    d = f.line_distance(feature, end, .07 if rough else 0)
+    w = .185 + ((f.n(3.4, 47, 3) - .5) * .13 * f.inner if rough else 0)
+    s = d - w
+    if not floor and exits != 2:      # dead ends and crossings widen into a small chamber
+        r = np.hypot(f.x, f.y) if rough else np.max([f.x * np.cos(t) + f.y * np.sin(t) for t in np.radians(range(0, 360, 60))], 0)
+        s = np.minimum(s, r - (.31 if exits == 1 else .27) + ((f.n(3, 48, 3) - .5) * .14 if rough else 0))
+    return np.clip(np.minimum(sd, s), -.5, .5)
 
 
 def depth(k):
@@ -440,6 +506,11 @@ def transition(f, parent, child, sd, A, B):
         k = smooth(-.03, .02, sd + edge * .1)
         out = {q: lerp(A[q], B[q], k) for q in A}
         out["c"] = out["c"] * (1 - .35 * smooth(-.09, -.0, sd) * (1 - k))[..., None]
+        return out
+    if child == "peaks":
+        k = smooth(-.02, .06, sd + n * .1)
+        out = {q: lerp(A[q], B[q], k) for q in A}
+        out["h"] = lerp(A["h"], B["h"], smooth(0, .05, sd))
         return out
     if child in ("rock", "wall"):
         w = .11 if child == "rock" else .02
