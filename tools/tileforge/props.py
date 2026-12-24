@@ -311,19 +311,44 @@ def coins(n, spread, rng, heap=.0):
 
 
 def chest(s, rng, open_=True):
-    w, d, h = s, s * .64, s * .4
-    parts = [box(w, d, h, WOOD, .004)]
-    parts += [box(w * .1, d * 1.04, h * 1.02, GOLD * .75).move(x) for x in (-w * .36, 0, w * .36)]
+    """Planks, iron bands and, when open, a heap of gold with the lid thrown back."""
+    w, d, h, t = s, s * .62, s * .42, s * .055
+    band = GOLD * .62
+    parts = []
+    def planks(sx, sy, sz, n, along, at):
+        # a wall of n boards with a gap between them
+        for i in range(n):
+            c = WOOD * rng.uniform(.62, 1.05)
+            if along == "z":
+                parts.append(box(sx, sy, sz / n * .92, c, .003).move(at[0], at[1], at[2] + sz * i / n))
+            else:
+                parts.append(box(sx, sy / n * .92, sz, c, .003).move(at[0], at[1] - sy / 2 + sy * (i + .5) / n, at[2]))
+    for side in (-1, 1):
+        planks(w, t, h, 4, "z", (0, side * (d / 2 - t / 2), 0))
+        planks(t, d, h, 4, "z", (side * (w / 2 - t / 2), 0, 0))
+        parts.append(box(w * 1.03, t * 1.3, s * .05, band, .004).move(0, side * (d / 2 - t / 2), h - s * .02))
+        parts.append(box(t * 1.3, d * 1.03, s * .05, band, .004).move(side * (w / 2 - t / 2), 0, h - s * .02))
+    parts.append(box(w * .92, d * .9, h * .5, WOOD * .25))
+    for x in (-w * .3, w * .3):
+        parts += [box(s * .07, t * 1.7, h * 1.02, band, .003).move(x, y) for y in (-d / 2 + t / 2, d / 2 - t / 2)]
+    parts.append(box(s * .13, t * 1.4, s * .16, GOLD, .006).move(0, -d / 2 - t * .2, h * .55))
     if open_:
-        parts.append(coins(60, s * .15, rng, .03).scale(1.5, .85, 1).move(z=h - .002))
-        lid = [(-w / 2, 0, 0), (w / 2, 0, 0), (w / 2, d * .42, h * .85), (-w / 2, d * .42, h * .85), (-w / 2, d * .75, h * .8), (w / 2, d * .75, h * .8)]
-        parts.append(Mesh(lid, [[0, 1, 2], [0, 2, 3], [3, 2, 5], [3, 5, 4]], WOOD * 1.1).move(0, d / 2, h))
-        parts += [box(w * .1, d * .4, .008, GOLD * .8).rot(.9, "x").move(x, d * .52, h) for x in (-w * .36, 0, w * .36)]
+        for _ in range(230):
+            x, y = rng.uniform(-.42, .42) * w, rng.uniform(-.38, .38) * d
+            z = h * .62 + s * .17 * np.exp(-((x / w * 3) ** 2 + (y / d * 2.4) ** 2)) + rng.uniform(-.01, .02) * s
+            parts.append(cyl(s * .036, s * .012, GOLD * rng.uniform(.5, 1.05), 12).rot(rng.uniform(-.7, .7), "x").rot(rng.uniform(0, 6)).move(x, y, z))
+        parts += [crystal(s * .05, rng, rgb(c), 1, .35).move(x * w, y * d, h * .8) for c, x, y in (("#ff3b5e", .2, .05), ("#3be08a", -.18, -.1), ("#5aa8ff", .02, .18))]
+        # rounded lid lying behind the body, seen from the inside
+        n = 9
+        for i in range(n):
+            a = np.pi * (i + .5) / n
+            y, z = d * .5 + d * .42 * (1 - np.cos(a)) * .9, h * .75 + d * .3 * np.sin(a)
+            c = WOOD * rng.uniform(.6, 1.0)
+            parts.append(box(w, d * .105, .02 * s, c, .002).rot(-(np.pi / 2 - a) * .75, "x").move(0, y, z))
+            parts += [box(s * .07, d * .11, .034 * s, band, .002).rot(-(np.pi / 2 - a) * .75, "x").move(x, y, z) for x in (-w * .3, w * .3)]
+        parts += [box(t, d * .8, h * .5, WOOD * .55, .004).move(sx * (w / 2 - t / 2), d * .88, h * .35) for sx in (-1, 1)]
     else:
-        parts.append(lathe([(d / 2, 0), (d / 2, w)], WOOD * 1.1, 18, smooth=False).rot(np.pi / 2, "y").move(-w / 2, 0, h))
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            parts.append(box(s * .09, s * .09, h * 1.05, GOLD * .8, .003).move(sx * w * .48, sy * d * .47))
+        parts.append(lathe([(d / 2, 0), (d / 2, w)], WOOD * 1.0, 18, smooth=False).rot(np.pi / 2, "y").move(-w / 2, 0, h))
     return join(parts)
 
 

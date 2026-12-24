@@ -782,15 +782,15 @@ def lm_volcano(S):
     rock_ = smooth(.68, .6, d)
     ridge = f.n(6, 100)
     paint(S, rock_, ramp(ridge, [(0, "#1f1615"), (.5, "#3d2c28"), (1, "#6b5147")]))
-    vein = (np.abs(np.sin(a * 2.5 + d * 5 + f.n(3, 101) * 2.5)) < .09 + .1 * (1 - cone_)) & (d < .68)
+    vein = (np.abs(np.sin(a * 2.5 + d * 5 + f.n(3, 101) * 2.5)) < .05 + .07 * (1 - cone_)) & (d < .68) & (d > .2)
     v = vein.astype(float)
     from scipy.ndimage import gaussian_filter
     v = np.clip(gaussian_filter(v, 1.6), 0, 1) * rock_
     paint(S, v, rgb("#ff8a1a"))
-    paint(S, lip, ramp(f.n(6, 102), [(0, "#ff5a10"), (1, "#ffe07a")]))
+    paint(S, lip, ramp(f.n(6, 102), [(0, "#ff7a18"), (1, "#fff0a0")]))
     S.o["h"] = np.maximum(S.o["h"], S.o["h"] * (1 - rock_) + (h + (ridge - .5) * .07) * rock_)
     S.o["glow"] = np.maximum(S.o["glow"] * (1 - rock_), np.maximum(v, lip))
-    S.o["fluid"] = np.maximum(S.o["fluid"] * (1 - rock_), np.maximum(lip, v * .6))
+    S.o["fluid"] = np.maximum(S.o["fluid"] * (1 - rock_), v * .5) * (1 - lip)
     S.taken.append((0, 0, .7))
 
 
@@ -917,15 +917,20 @@ def lm_mountain(S):
     f = S.o["f"]
     from ground import fbm, ramp, smooth
     x, y = S.o["x"], S.o["y"]
-    a = np.arctan2(y, x)
-    d = np.hypot(x, y)
-    ridge = 1 - np.abs(np.sin(a * 2.5 + (fbm(x * 2 + 9, y * 2, 105, 3) - .5) * 3.2))
-    t = np.clip((.74 - d + (ridge - .5) * .22) / .74, 0, 1)
-    up = t ** 1.15 * 1.15 * (.75 + .25 * ridge) + (fbm(x * 7 + 3, y * 7, 106, 4) - .5) * .16 * smooth(0, .3, t)
+    wx, wy = x + (fbm(x * 2.2 + 9, y * 2.2, 105, 3) - .5) * .45, y + (fbm(x * 2.2, y * 2.2 + 5, 104, 3) - .5) * .45
+    # a main peak and two shoulders, cut by ridges that run downhill
+    up = np.zeros_like(x)
+    for px, py, r, top in ((-.06, -.06, .66, 1.25), (.3, .22, .42, .78), (-.34, .26, .36, .62)):
+        d = np.hypot(wx - px, wy - py)
+        a = np.arctan2(wy - py, wx - px)
+        crest = 1 - np.abs(np.sin(a * 3.5 + fbm(x * 3 + px * 9, y * 3, 108, 3) * 4))
+        t = np.clip((r - d + (crest - .5) * .16 * smooth(.05, .3, d)) / r, 0, 1)
+        up = np.maximum(up, t ** 1.1 * top)
+    up += (fbm(x * 8 + 3, y * 8, 106, 4) - .5) * .2 * smooth(0, .3, up)
     S.o["h"] = S.o["h"] + up * f.inner
     gy, gx = np.gradient(S.o["h"], S.o["g"][1] - S.o["g"][0])
-    steep = smooth(1.5, 2.5, np.hypot(gx, gy) + (f.n(9, 107) - .5) * 1.1)
-    paint(S, steep * smooth(.0, .12, up), ramp(f.n(8, 108), [(0, "#3c444f"), (.5, "#66707c"), (1, "#949ca4")]))
+    steep = smooth(2.5, 4.0, np.hypot(gx, gy) + (f.n(9, 107) - .5) * 1.6) * smooth(1.2, .8, up)
+    paint(S, steep * smooth(.0, .12, up), ramp(f.n(8, 108), [(0, "#5a626c"), (.5, "#7f8892"), (1, "#a9b0b6")]))
     S.taken.append((0, 0, .62))
     for p in S.spots(7, .07, "snow", .08):
         S.put(pine(.085, R, snow=True), *p)
@@ -1017,11 +1022,14 @@ def ob_throne(R):
 def ob_dragon_egg(R):
     nest = join([between((np.cos(a) * r, np.sin(a) * r, z), (np.cos(a + .9) * r, np.sin(a + .9) * r, z + R.uniform(-.05, .05)), .035, .02, WOOD * R.uniform(.5, 1), 5) for a, r, z in zip(R.uniform(0, TAU, 80), R.uniform(.48, .82, 80), R.uniform(.03, .22, 80))])
     def egg(c, s):
-        e = ball(s, c, 4)
+        e = ball(s, c, 5)
         th, ph = np.arctan2(e.v[:, 1], e.v[:, 0]), np.arcsin(np.clip(e.v[:, 2] / s, -1, 1))
-        k = (np.sin(th * 9 + (np.floor(ph * 8) % 2) * np.pi) * np.sin(ph * 8 * np.pi)) > .1
-        e.c = np.where(k[:, None], c * 1.25, c * .45).clip(0, 1)
-        e.m = np.where(k[:, None], (0, 0, .45), (0, 0, 0)).astype(np.float32)
+        # overlapping scales: rows shifted by half a scale, bright in the middle and dark at the rim
+        row = ph * 7
+        u = (th * 14 / TAU + (np.floor(row) % 2) * .5) % 1 - .5
+        k = np.clip(1 - np.hypot(u * 1.7, (row % 1 - .6) * 1.1) * 1.25, 0, 1)
+        e.c = (c * (.22 + 1.15 * k[:, None])).clip(0, 1)
+        e.m = np.stack([0 * k, 0 * k, .35 * k ** 2], 1).astype(np.float32)
         return e.scale(.8, .8, 1.15)
     return join([nest, cyl(.6, .05, rgb("#3a2a1a"), 20), egg(rgb("#ff5a3a"), .34).rot(.5, "y").move(.12, .06, .34), egg(rgb("#35b6c9"), .27).rot(-.6, "x").move(-.26, -.12, .28), egg(rgb("#a45cff"), .23).move(.05, -.34, .24)])
 
@@ -1066,7 +1074,8 @@ def _pile(R, n=11):
 
 
 OBJ = {
-    "chest": lambda R: join([chest(1.35, R), coins(150, .2, R, .22).scale(1.7, 1.15, 1).move(z=.5)]), "gold": lambda R: join([coins(1, .1, R).scale(1), *[cyl(.085, .025, GOLD * R.uniform(.75, 1.15), 14, (0, 0, .25)).rot(R.uniform(-.6, .6), "x").rot(R.uniform(0, 6)).move(*(q := R.normal(size=2) * .34), max(0, .5 - np.hypot(*q) * .7)) for _ in range(260)],
+    "chest": lambda R: chest(1.3, R).move(0, -.3),
+    "gold": lambda R: join([cone(.62, .5, GOLD * .3, 20, (0, 0, .1)), *[cyl(.055, .016, GOLD * R.uniform(.42, 1.0), 14, (0, 0, .12)).rot(R.uniform(-.75, .75), "x").rot(R.uniform(0, 6)).move(*(q := R.normal(size=2) * .3), max(0, .54 - np.hypot(*q) * .8) + R.uniform(0, .03)) for _ in range(620)],
                               crystal(.13, R, rgb("#ff3b5e"), 1, .5).move(.2, .1, .5), crystal(.12, R, rgb("#3be08a"), 1, .5).move(-.25, .15, .4), lathe([(.12, 0), (.05, .05), (.05, .2), (.17, .32), (.2, .5), (.16, .5)], GOLD, 16).rot(.6, "y").move(-.05, -.25, .42)]),
     "barrels": lambda R: join([barrel(.3, .7, R).move(-.38, .3), barrel(.28, .66, R).move(.3, .42), crate(.52, R).rot(.25).move(.28, -.3), crate(.34, R).rot(-.3).move(.2, -.28, .52), barrel(.24, .6, R).rot(1.57, "x").move(-.4, -.1, .24)]),
     "campfire": lambda R: campfire(.72, R), "brazier": lambda R: brazier(.72, R, h=.9), "tent": lambda R: tent(.7, rgb("#9a3b2f"), R),

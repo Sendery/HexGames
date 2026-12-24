@@ -2,7 +2,7 @@
 
 Everything needed to design a board without looking at a single picture. The source of truth is `services/tiles/catalog.ts`; the tables below are written by `npx tsx tools/docs/make-tiles-doc.ts`. Agents get the same data from `list_board_catalogue`.
 
-![Every family of tiles](tiles/catalogue.webp)
+![Every family of tiles](tiles/catalogue.jpg)
 
 ## The rules
 
@@ -111,6 +111,8 @@ Movement is the cost to enter; "no" cannot be entered.
 
 **Mixed tiles** are called `<parent>-<terrain>-<pattern>`, for example `sand-water-cove`. Each pair of terrains has every pattern, which covers all the ways to share 6 corners:
 
+![The 12 patterns on sand and water](tiles/patterns.jpg)
+
 <!-- patterns:start -->
 | Pattern | Corners of the second terrain | Where |
 | --- | --- | --- |
@@ -154,7 +156,7 @@ Movement is the cost to enter; "no" cannot be entered.
 
 ### Landmarks
 
-![Landmarks](tiles/landmarks.webp)
+![Landmarks](tiles/landmarks.jpg)
 
 <!-- landmarks:start -->
 | Tile | Name | Terrain | Paths | Movement | Tags | What it is |
@@ -206,7 +208,7 @@ Movement is the cost to enter; "no" cannot be entered.
 
 They stand on any hex, appear and vanish by magic, and can be tied to turns.
 
-![Objects](tiles/objects.webp)
+![Objects](tiles/objects.jpg)
 
 <!-- objects:start -->
 | Object | Name | Tags |

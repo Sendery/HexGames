@@ -405,7 +405,7 @@ export class BoardEngine {
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    this.drawTiles(tile, stage.joints > 0 ? 1 - stage.joints * 0.03 : 1.004);
+    this.drawTiles(tile, 1.004 - Math.max(0, stage.joints - 0.25) * 0.045);
     if (flying.length) {
       // shadows on the table first, then the flying tiles again on top of them
       this.drawBlobs(flying.map(({ p, i }) => {
