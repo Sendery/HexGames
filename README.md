@@ -189,6 +189,8 @@ Play the dialogue beats in order, edit lines with voice and GIFs, give every cas
 </tr>
 </table>
 
+The character sheet is the same as in the PyRats app: eight slots for worn items, life and courage, combat, skills, training, states, coins and experience. **Load the PyRats crew** adds its three characters and 48 items, and PyRats can bring or send characters with the temporary play code ([format](docs/crew-format.md)).
+
 Chapter text is plain text with links written as `@[name](kind:id)`, never HTML. Links to deleted things show up as **broken links**.
 
 ## 📦 Compendium

@@ -12,7 +12,7 @@ const hex = z.string().regex(/^-?\d{1,5},-?\d{1,5}$/);
 const text = z.string().trim().min(1).max(500);
 const pieceSchema = z.object({
   id, name:z.string().trim().min(1).max(48),side:z.enum(['hero','enemy']),
-  hexId:hex,hp:z.number().int().min(1).max(30),die:z.union([z.literal(6),z.literal(8)]),
+  hexId:hex,hp:z.number().int().min(1).max(999),die:z.union([z.literal(4),z.literal(6),z.literal(8),z.literal(10),z.literal(12),z.literal(20)]),
 }).strict();
 const lootSchema=z.object({id:z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),name:z.string().trim().min(1).max(64),qty:z.number().int().min(1).max(20)}).strict();
 const propSchema=z.object({id,name:z.string().trim().min(1).max(64),

@@ -2,6 +2,7 @@ import express from 'express';
 import { createHash } from 'node:crypto';
 import { audioProxy, mountAudioProxy } from './server/audioProxy';
 import { adventureRuleRevision, mountAdventureRules } from './server/adventureRules';
+import { mountCrew } from './server/crew';
 import { mountTablePlay, tablePlay } from './server/tablePlay';
 import { mountProjection, projection } from './server/projection';
 import { readFileSync } from 'node:fs';
@@ -128,10 +129,12 @@ async function startServer() {
     tablePlay.updateScope(room(), playbackMap(snapshot.mapData,snapshot.uiState), snapshot.mapData);
     tablePlay.observeScene(snapshot.uiState.currentTurn);
   });
-  mountAdventureRules(app, (req) => {
+  const canDirect = (req: express.Request) => {
     tablePlay.updateScope(room(), currentMap(), rootMap());
     return sessionStore.isGmKey(req.get('X-GM-Key')) || tablePlay.canPlay(req.get('X-Play-Key'));
-  });
+  };
+  mountAdventureRules(app, canDirect);
+  mountCrew(app, canDirect);
   app.post('/api/play/encounter', (req,res) => {
     res.set('Cache-Control','no-store');
     tablePlay.updateScope(room(), currentMap(), rootMap());

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { View } from '../types';
 import { workspaceStore } from '../server/workspaceStore';
 import { CompendiumFiltersPatchSchema } from '../server/uiStateSchema';
+import { BonusesSchema, ItemSlotSchema, ItemUseSchema, RaritySchema } from '../server/crew';
 import { isSafeMediaUrl } from '../services/hexCore';
 import {
   addItemTag,
@@ -59,6 +60,12 @@ const ItemFieldsSchema = {
   image: ImageUrlSchema.optional().describe('Image URL or image data URI ("" removes it)'),
   price: z.number().min(0).max(1e9).optional(),
   minLevel: z.number().int().min(0).max(999).optional().describe('Minimum level to use it'),
+  slot: ItemSlotSchema.nullable().optional().describe('Where it is worn; null = only carried'),
+  rarity: RaritySchema.optional().describe('0 common, 1 uncommon, 2 rare, 3 epic, 4 mythic'),
+  bonuses: BonusesSchema.optional().describe('What it adds while worn, e.g. {"dano":2}. Keys: fuerza, destreza, astucia, vida, suerte, dano, defensa, iniciativa, punteria, abordaje, trepar, sigilo, cerraduras, navegacion, percepcion, carisma, curar'),
+  weight: z.number().int().min(0).max(999).optional(),
+  use: ItemUseSchema.nullable().optional().describe('What happens when it is used up; null = nothing'),
+  kidText: z.string().max(400).optional().describe('One short sentence for the children sheet in PyRats'),
   tags: z.array(z.string().max(40)).max(30).optional().describe('Tags; new tags are added to the tag list'),
   ruleIds: z.array(z.string()).max(50).optional().describe('Rules that apply to this item'),
 };
