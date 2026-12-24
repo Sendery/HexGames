@@ -83,6 +83,9 @@ import { registerCompendiumAndChapterTools } from './compendiumTools';
 import { registerProjectionTools } from './projectionTools';
 import { registerTablePlayTools } from './tablePlayTools';
 import { registerAudioTools } from './audioTools';
+import { registerBoardTools } from './boardTools';
+import { withBoardImage } from '../server/boardRendering';
+import { boardSummary } from '../services/tiles/stage';
 import type { LiveMcpForward } from './liveMcpBridge';
 import { LOCALES } from '../i18n/index';
 import type { SessionInfo } from '../types';
@@ -229,6 +232,7 @@ function summarizeWorkspace(snapshot: WorkspaceSnapshot, includeImageDataUrl = f
       ...(includeImageDataUrl ? { image: mapData.image } : {}),
       imageLength: mapData.image.length,
       config: mapData.config,
+      board: boardSummary(mapData),
       timeline: mapData.timeline ?? DEFAULT_TIMELINE_CONFIG,
       counts: {
         hexes: mapData.hexes.length,
@@ -460,7 +464,7 @@ export function createHexMapMcpServer(forward?: LiveMcpForward): McpServer {
     {
       title: 'Update Map & Grid Config',
       description:
-        'Update map title, hex size, grid orientation, grid color/opacity, or visibility toggles. Automatically regenerates the hex grid if hexSize or orientation changes.',
+        'Update map title, hex size, grid orientation, grid color/opacity, or visibility toggles. Automatically regenerates the hex grid if hexSize or orientation changes (image maps only; the grid of a tile board is fixed).',
       inputSchema: {
         name: z.string().min(1).max(120).optional(),
         hexSize: z.number().min(12).max(200).optional(),
@@ -480,6 +484,9 @@ export function createHexMapMcpServer(forward?: LiveMcpForward): McpServer {
         const geometryChanged =
           nextHexSize !== current.config.hexSize ||
           nextOrientation !== (current.config.orientation ?? DEFAULT_HEX_ORIENTATION);
+        if (geometryChanged && current.board) {
+          throw new Error('The hexes of a tile board are its tiles: hex size and orientation are chosen when the board is created (create_tile_board).');
+        }
 
         const nextHexes = geometryChanged
           ? generateHexGrid(
@@ -2882,7 +2889,8 @@ export function createHexMapMcpServer(forward?: LiveMcpForward): McpServer {
       },
     },
     async ({ format, includeImageInJson = true, png }) => {
-      const mapData = workspaceStore.requireMap();
+      const open = workspaceStore.requireMap();
+      const mapData = format === 'png' || (format === 'json' && includeImageInJson) ? withBoardImage(open) : open;
       if (format === 'png') {
         const buffer = renderMapPng(mapData, png ?? {});
         return {
@@ -2932,6 +2940,7 @@ export function createHexMapMcpServer(forward?: LiveMcpForward): McpServer {
   registerProjectionTools(server, forward);
   registerTablePlayTools(server, forward);
   registerAudioTools(server, forward);
+  registerBoardTools(server, forward);
 
   // =========================================================================
   // 7. MCP RESOURCES & PROMPTS

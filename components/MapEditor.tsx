@@ -1462,7 +1462,7 @@ const MapEditor: React.FC<MapEditorProps> = ({
                 items={[
                   {
                     id: 'events',
-                    label: <><Glyph name="events" /> {t('Events')}</>,
+                    label: t('Events'),
                     badge: (
                       <span className="text-xs font-mono text-slate-400 tabular-nums">
                         {filteredAnnotations.length}
@@ -1471,12 +1471,12 @@ const MapEditor: React.FC<MapEditorProps> = ({
                   },
                   {
                     id: 'regions',
-                    label: <><Glyph name="region" /> {t('Regions')}</>,
+                    label: t('Regions'),
                     badge: (
                       <span className="text-xs font-mono text-slate-400 tabular-nums">{mapData.regions.length}</span>
                     ),
                   },
-                  ...(readOnly ? [] : [{ id: 'board' as const, label: <><Glyph name="map" /> {t('Board')}</> }]),
+                  ...(readOnly ? [] : [{ id: 'board' as const, label: t('Board') }]),
                 ]}
               />
             </div>

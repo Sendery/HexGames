@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import jpeg from 'jpeg-js';
 import type { MapData } from '../types';
 import { tileAssetPaths } from '../services/tiles/catalog';
-import { softRender, TilePicture } from '../services/tiles/softRender';
+import { softRender, softRenderSteps, SoftRenderInput, TilePicture } from '../services/tiles/softRender';
 import { stageOf } from '../services/tiles/stage';
 import { WorkspaceStore } from './workspaceStore';
 
@@ -39,34 +39,57 @@ const keyOf = (map: MapData) => {
   return createHash('sha1').update(JSON.stringify([map.board?.tiles, light, joints, hexSize, imageWidth, imageHeight, orientation, map.hexes.length])).digest('hex');
 };
 
-/** JPEG data URL of the board. Remembers the last few boards, so undo is instant. */
-export function renderBoard(map: MapData): string {
-  if (!map.board) return map.image;
-  const key = keyOf(map);
-  let image = baked.get(key);
-  if (!image) {
-    const { hexSize, imageWidth: width, imageHeight: height, orientation = 'pointy' } = map.config;
-    if (width * height > 9e6) throw new Error('The board is too large to draw.');
-    const { light, joints } = stageOf(map);
-    const rgb = softRender({ hexes: map.hexes, orientation, hexSize, width, height, board: map.board, light, joints, picture });
-    const rgba = Buffer.alloc(width * height * 4, 255);
-    for (let i = 0, j = 0; i < rgb.length; i += 3, j += 4) { rgba[j] = rgb[i]; rgba[j + 1] = rgb[i + 1]; rgba[j + 2] = rgb[i + 2]; }
-    image = `data:image/jpeg;base64,${jpeg.encode({ data: rgba, width, height }, 86).data.toString('base64')}`;
-  }
+function inputOf(map: MapData): SoftRenderInput {
+  const { hexSize, imageWidth: width, imageHeight: height, orientation = 'pointy' } = map.config;
+  if (width * height > 9e6) throw new Error('The board is too large to draw.');
+  const { light, joints } = stageOf(map);
+  return { hexes: map.hexes, orientation, hexSize, width, height, board: map.board!, light, joints, picture };
+}
+function keep(key: string, rgb: Uint8Array, { width, height }: SoftRenderInput): string {
+  const rgba = Buffer.alloc(width * height * 4, 255);
+  for (let i = 0, j = 0; i < rgb.length; i += 3, j += 4) { rgba[j] = rgb[i]; rgba[j + 1] = rgb[i + 1]; rgba[j + 2] = rgb[i + 2]; }
+  return remember(key, `data:image/jpeg;base64,${jpeg.encode({ data: rgba, width, height }, 86).data.toString('base64')}`);
+}
+function remember(key: string, image: string): string {
   baked.delete(key);
   baked.set(key, image);
   if (baked.size > 10) baked.delete(baked.keys().next().value!);
   return image;
 }
 
+/** JPEG data URL of the board, drawn at once. Remembers the last few boards, so undo is instant. */
+export function renderBoard(map: MapData): string {
+  if (!map.board) return map.image;
+  const key = keyOf(map), known = baked.get(key);
+  if (known) return remember(key, known);
+  const input = inputOf(map);
+  return keep(key, softRender(input), input);
+}
+
+/** The same without stopping the server. Resolves to null when `wanted` says that nobody needs it any more. */
+async function renderBoardGently(map: MapData, wanted: () => boolean): Promise<string | null> {
+  const key = keyOf(map), known = baked.get(key);
+  if (known) return remember(key, known);
+  const input = inputOf(map), steps = softRenderSteps(input);
+  let since = performance.now();
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return keep(key, step.value, input);
+    if (performance.now() - since < 12) continue;
+    await new Promise((resolve) => setImmediate(resolve));
+    if (!wanted()) return null;
+    since = performance.now();
+  }
+}
+
 /** The same map with an up-to-date still picture. */
 export const withBoardImage = (map: MapData): MapData => (map.board ? { ...map, image: renderBoard(map) } : map);
 
 /**
- * Keep the still picture up to date after edits made in the browser: when the board has been quiet for a
- * moment, draw it and slip it into the current map without adding an undo step.
+ * Keep the still picture of the open board up to date: when it has been quiet for a moment, draw it in the
+ * background and slip it into the map without adding an undo step.
  */
-export function watchBoards(store: WorkspaceStore, quietMs = 1200): void {
+export function watchBoards(store: WorkspaceStore, quietMs = 600): void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let last: MapData | null = null;
   store.subscribe(({ mapData }) => {
@@ -74,14 +97,15 @@ export function watchBoards(store: WorkspaceStore, quietMs = 1200): void {
     last = mapData;
     if (timer) clearTimeout(timer);
     timer = null;
-    if (!mapData?.board || baked.get(keyOf(mapData)) === mapData.image) return;
+    if (!mapData?.board) return;
+    const key = keyOf(mapData);
+    if (baked.get(key) === mapData.image) return;
+    // events, dialogues... may change meanwhile: only the look of the board matters
+    const wanted = () => { const now = store.getSnapshot().mapData; return Boolean(now?.board) && keyOf(now!) === key; };
     timer = setTimeout(() => {
-      try {
-        const current = store.getSnapshot().mapData;
-        if (current === mapData) store.amendImage(renderBoard(mapData));
-      } catch (error) {
-        console.error('Could not draw the board:', error);
-      }
+      renderBoardGently(mapData, wanted)
+        .then((image) => { if (image && wanted()) store.amendImage(image); })
+        .catch((error) => console.error('Could not draw the board:', error));
     }, quietMs);
   });
 }

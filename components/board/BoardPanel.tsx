@@ -186,7 +186,7 @@ export const BoardPanel: React.FC<Props> = ({ mapData, setMapData, focusedHexId,
                   const now = mapData.board!.tiles[focusedHexId];
                   const on = now?.tile === f.tile && now.rot === f.rot;
                   return (
-                    <button key={`${f.tile}/${f.rot}`} type="button" aria-pressed={on} title={t(TILE_BY_ID.get(f.tile)!.label)} onClick={() => run((m) => placeTile(m, focusedHexId, f))} className={`p-0.5 rounded-md ${on ? 'ring-2 ring-sky-500 bg-sky-950' : 'hover:bg-slate-800'}`}>
+                    <button key={`${f.tile}/${f.rot}`} type="button" aria-pressed={on} title={TILE_BY_ID.get(f.tile)!.label.split(' / ').map((x) => t(x)).join(' / ')} onClick={() => run((m) => placeTile(m, focusedHexId, f))} className={`p-0.5 rounded-md ${on ? 'ring-2 ring-sky-500 bg-sky-950' : 'hover:bg-slate-800'}`}>
                       <TileThumb tile={f.tile} rot={f.rot} flat={mapData.config.orientation === 'flat'} className="w-full aspect-square" />
                     </button>
                   );

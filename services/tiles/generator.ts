@@ -529,6 +529,18 @@ export function boardFromSketch(grid: Grid, orientation: HexOrientation, sketch:
   const { terrain } = parseSketch(sketch.rows);
   const perHex = grid.hexes.map((h) => terrain[h.r]?.[h.q] ?? null);
   d.corners = cornersFromHexes(d.topo, perHex, 'grass');
+  // Scenery, paths and rivers need their whole hex on one terrain: the ground around them gives way.
+  const claim = (hexId: string, t: TerrainId) => {
+    const h = d.topo.index.get(hexId);
+    if (h !== undefined && d.topo.corners[h].every((c) => !d.locked.has(c) || d.corners[c] === t)) d.carve(h, t);
+  };
+  for (const [hexId, id] of Object.entries(sketch.landmarks ?? {})) {
+    const kinds = [...new Set(TILE_BY_ID.get(id)?.corners ?? [])];
+    if (kinds.length === 1) claim(hexId, kinds[0]);
+  }
+  for (const hexId of [...(sketch.rivers ?? []), ...(sketch.paths ?? [])].flat()) {
+    if (perHex[d.topo.index.get(hexId) ?? -1] === 'grass') claim(hexId, 'grass');
+  }
   d.settle();
   const notes: string[] = [];
   for (const [lines, f] of [[sketch.rivers ?? [], 'river'], [sketch.paths ?? [], 'path']] as [string[][], EdgeFeature][]) {

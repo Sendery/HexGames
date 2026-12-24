@@ -11,7 +11,7 @@ interface Option<T extends string> { id: T; label: string; hint: string }
 const opt = <T extends string>(id: T, label: string, hint: string): Option<T> => ({ id, label, hint });
 
 export const BOARD_LIGHTS = [
-  opt<BoardLight>('day', 'Day', 'Warm sun from the upper left.'),
+  opt<BoardLight>('day', 'Daylight', 'Warm sun from the upper left.'),
   opt<BoardLight>('dawn', 'Dawn', 'Low pink light and long shadows.'),
   opt<BoardLight>('dusk', 'Dusk', 'Low orange light and long shadows.'),
   opt<BoardLight>('night', 'Night', 'Moonlight; fires, windows and crystals light the board.'),
@@ -19,7 +19,7 @@ export const BOARD_LIGHTS = [
   opt<BoardLight>('infernal', 'Infernal', 'Red light from below.'),
 ];
 export const BOARD_WEATHERS = [
-  opt<BoardWeather>('none', 'Clear', 'No weather.'),
+  opt<BoardWeather>('none', 'Clear sky', 'No weather.'),
   opt<BoardWeather>('rain', 'Rain', 'Rain and rings on the water.'),
   opt<BoardWeather>('storm', 'Storm', 'Heavy rain with lightning.'),
   opt<BoardWeather>('snow', 'Snowfall', 'Slow snow.'),
@@ -36,7 +36,7 @@ export const ENTRANCE_STYLES = [
   opt<EntranceStyle>('assemble', 'Fly in', 'Tiles glide in from outside and lock together.'),
   opt<EntranceStyle>('spiral', 'Whirlwind', 'Tiles spin down in a spiral.'),
   opt<EntranceStyle>('materialize', 'Magic', 'Tiles burn into existence with a glowing edge.'),
-  opt<EntranceStyle>('none', 'None', 'The board is simply there.'),
+  opt<EntranceStyle>('none', 'No entrance', 'The board is simply there.'),
 ];
 export const ENTRANCE_ORDERS = [
   opt<EntranceOrder>('center', 'From the centre', 'Rings growing outwards.'),
@@ -227,3 +227,13 @@ export function removeOverlay(map: MapData, id: string): MapData {
   if (!stage.overlays.some((o) => o.id === id)) throw new Error(`Overlay "${id}" not found.`);
   return patchStage(map, { overlays: stage.overlays.filter((o) => o.id !== id) });
 }
+
+/** Short description of the living board for agents. */
+export const boardSummary = (map: MapData) => {
+  const { objects, overlays, ...look } = stageOf(map);
+  return {
+    kind: map.board ? 'tiles' : 'image',
+    ...(map.board ? { theme: map.board.theme, seed: map.board.seed, tiles: Object.keys(map.board.tiles).length } : {}),
+    stage: look, objects: objects.length, overlays: overlays.length,
+  };
+};

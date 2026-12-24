@@ -67,6 +67,15 @@ function sample(px: Uint8Array, size: number, u: number, v: number, channels = 1
 
 /** RGB pixels, width x height. Places without a tile stay black. */
 export function softRender(input: SoftRenderInput): Uint8Array {
+  const steps = softRenderSteps(input);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** The same in small steps (a few milliseconds each), so that a server can keep answering meanwhile. */
+export function* softRenderSteps(input: SoftRenderInput): Generator<void, Uint8Array> {
   const { width: W, height: H, hexSize, board, joints } = input;
   const light = LIGHT_PRESETS[input.light];
   const n = W * H;
@@ -76,6 +85,7 @@ export function softRender(input: SoftRenderInput): Uint8Array {
   const base = input.orientation === 'flat' ? -Math.PI / 6 : 0;
 
   for (const hex of input.hexes) {
+    yield;
     const placed = board.tiles[hex.id];
     const def = placed && TILE_BY_ID.get(placed.tile);
     if (!def) continue;
@@ -146,6 +156,7 @@ export function softRender(input: SoftRenderInput): Uint8Array {
   // light of fires and lava, blurred over the surroundings
   const q = Math.max(2, Math.round(hexSize / 10)), gw = Math.ceil(W / q), gh = Math.ceil(H / q);
   let soft = new Float32Array(gw * gh * 3);
+  yield;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x, j = ((y / q) | 0) * gw + ((x / q) | 0), k = (ss(0.05, 0.6, glow[i]) * 1.6) / (q * q);
     if (k <= 0) continue;
@@ -154,6 +165,7 @@ export function softRender(input: SoftRenderInput): Uint8Array {
   }
   const radius = Math.max(1, Math.round((hexSize * 0.4) / q));
   for (let pass = 0; pass < 6; pass++) {
+    yield;
     const out = new Float32Array(soft.length), sx = pass % 2 ? 0 : 1, sy = 1 - sx;
     for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) for (let c = 0; c < 3; c++) {
       let s = 0;
@@ -173,7 +185,7 @@ export function softRender(input: SoftRenderInput): Uint8Array {
   const halo = (v: number) => (v * 7) / (1 + v * 1.6);
   const out = new Uint8Array(n * 3);
   const flat = Math.hypot(light.sun[0], light.sun[1]), step = 0.078, dir = [light.sun[0] / flat, light.sun[1] / flat, light.sun[2] / flat];
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  for (let y = 0; y < H; y++) { if (y % 16 === 0) yield; for (let x = 0; x < W; x++) {
     const i = y * W + x;
     if (!covered[i]) continue;
     let lit = 1;
@@ -194,6 +206,6 @@ export function softRender(input: SoftRenderInput): Uint8Array {
       v /= 1 + Math.max(0, v - 0.75) * 0.55;
       out[i * 3 + c] = clamp(Math.pow(v, 1 / 2.2)) * 255 + 0.5;
     }
-  }
+  } }
   return out;
 }
