@@ -31,6 +31,7 @@ uniform vec2 u_vanish;                  // vanishing point, units
 uniform vec2 u_sway;                    // parallax: shift per unit of height
 uniform float u_relief;
 uniform float u_gap;
+uniform float u_skirt;                  // longer sides while there is a pit: they are its walls
 uniform float u_object;                 // 1 when drawing objects
 out vec2 v_uv;
 out vec2 v_local;                       // unrotated position on the tile
@@ -57,7 +58,7 @@ void main() {
     if (u_object > .5) h *= textureLod(u_data, vec3(v_uv, a_home.w * 2.), 1.).a;
   }
   h *= u_relief;
-  if (part > 1.5) h = -.34;
+  if (part > 1.5) h = -.34 - (part < 2.5 ? u_skirt : 0.);
   float scale = a_turn.z * a_state.z * u_gap;
   vec3 L = vec3(q * scale, h * a_turn.z * (u_object > .5 ? a_state.z : 1.));
 
@@ -321,6 +322,10 @@ void main() {
       N = normalize(v_basis * vec3(normalize(v_local), 0.));
     }
     if (image && v_part < 2.5) stone = mix(stone, c * .4, .5);
+    if (v_part < 2.5 && v_depth < -.4) {  // walls of a pit
+      float band = fbm(vec2(atan(v_local.y, v_local.x) * 5. + seed * 40., v_depth * 3.));
+      stone = mix(vec3(.17, .125, .09), vec3(.38, .29, .20), band) * smoothstep(-4.6, -.2, v_depth);
+    }
     c = stone; glow = 0.; emit = vec3(0.); spec = 0.;
   }
 
@@ -366,8 +371,8 @@ void main() {
     float k = fbm(v_home * 3.1 + seed * 13.) * .72 + (1. - edge / .87) * .14 + .07;
     float cut = v_state.x * 1.05;
     if (k < cut) discard;
-    float burn = smoothstep(.13, 0., k - cut);
-    col += burn * mix(vec3(.25, .5, 1.6), vec3(1.6, 1.3, .7), burn) * 1.8;
+    float burn = smoothstep(.085, 0., k - cut), core = smoothstep(.025, 0., k - cut);
+    col = col * (1. - burn * .8) + burn * burn * vec3(1.5, .42, .05) + core * vec3(1., .75, .35);
   }
   if (v_state.y >= 0. && v_state.y < 1.2) col = u_object > .5 ? col + exp(-v_state.y * 4.) * vec3(.3, .42, .8) : col * (1. + exp(-v_state.y * 7.) * .7);
   col = col / (1. + max(vec3(0.), col - .75) * .55);

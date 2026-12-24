@@ -525,6 +525,7 @@ export class BoardEngine {
     const n = this.cells.length;
     if (this.tileData.length < n * FLOATS) this.tileData = new Float32Array(n * FLOATS);
     let k = 0;
+    this.skirt = this.phase === 'here' && this.cells.some((c, i) => poses[i].z + c.lift < -0.3) ? 5 : 0;
     this.cells.forEach((c, i) => {
       if (only && !only.has(i)) return;
       const p = poses[i];
@@ -539,6 +540,7 @@ export class BoardEngine {
     this.gl.bufferData(this.gl.ARRAY_BUFFER, this.tileData.subarray(0, k * FLOATS), this.gl.DYNAMIC_DRAW);
   }
   private shown = 0;
+  private skirt = 0;
 
   private bind(unit: number, kind: number, tex: WebGLTexture | null, at: WebGLUniformLocation | null) {
     this.gl.activeTexture(this.gl.TEXTURE0 + unit);
@@ -554,6 +556,7 @@ export class BoardEngine {
     const { gl } = this;
     this.useAtlas(pr, this.tiles.color ? this.tiles : this.things, false);
     gl.uniform1f(pr.u('u_gap'), gap);
+    gl.uniform1f(pr.u('u_skirt'), this.skirt);
     gl.bindVertexArray(this.vao.tiles);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, this.counts.prism, this.shown);
   }
@@ -580,6 +583,7 @@ export class BoardEngine {
     gl.useProgram(pr.p);
     this.useAtlas(pr, this.things, true);
     gl.uniform1f(pr.u('u_gap'), 1);
+    gl.uniform1f(pr.u('u_skirt'), 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.thingBuf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.DYNAMIC_DRAW);
     gl.bindVertexArray(this.vao.things);

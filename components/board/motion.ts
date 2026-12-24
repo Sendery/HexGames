@@ -159,7 +159,7 @@ export function applyEffect(pose: Pose, fx: ActiveEffect, site: Site, now: numbe
     case 'lightning': if (t > 0.08) wave(pose, site, d, t - 0.08, 11, k * 0.35, fx); break;
     case 'ripple': pose.z += Math.sin(d * 1.5 - t * 5.5) * 0.34 * (0.3 + k) * Math.exp(-d * 0.09) * hold(t, fx.duration, 0.9) * clamp(t * 7 - d * 0.8); break;
     case 'pit': if (inside) pose.z -= hold(Math.max(0, t - d * 0.1), fx.duration - 0.2, 1) * (1.5 + 3 * k); break;
-    case 'pillar': if (inside) pose.z += hold(Math.max(0, t - d * 0.1), fx.duration - 0.2, 0.9) * (0.7 + 1.6 * k); break;
+    case 'pillar': if (inside) pose.z += hold(Math.max(0, t - d * 0.1), fx.duration - 0.2, 0.9) * (1.5 + 2.6 * k); break;
     case 'flip':
       if (inside) {
         const p = clamp((t - d * 0.16) / 1.1);
